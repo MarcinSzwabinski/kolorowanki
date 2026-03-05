@@ -1,0 +1,740 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Sparkles,
+  BookOpen,
+  Image as ImageIcon,
+  Layers,
+  Plus,
+  ChevronRight,
+  Settings,
+  Palette,
+  CheckCircle2,
+  Circle,
+  Loader2,
+  Download,
+  AlertCircle,
+  RefreshCw
+} from "lucide-react";
+
+interface Concept {
+  id: number;
+  concept: string;
+  prompt_suggestion: string;
+}
+
+interface GeneratedImage {
+  conceptId: number;
+  url: string;
+  status: "pending" | "generating" | "done" | "error";
+  error?: string;
+}
+
+export default function Home() {
+  // Stany aplikacji
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [concepts, setConcepts] = useState<Concept[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [formData, setFormData] = useState({
+    title: "",
+    category: "Zwierzęta",
+    style: "Szczegółowy",
+    pages: 20
+  });
+
+  // Stan generowania obrazów
+  const [generatedImages, setGeneratedImages] = useState<GeneratedImage[]>([]);
+  const [imageProgress, setImageProgress] = useState({ current: 0, total: 0 });
+  const [isGeneratingImages, setIsGeneratingImages] = useState(false);
+
+  // Stan PDF
+  const [pdfSelectedIds, setPdfSelectedIds] = useState<number[]>([]);
+  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  // Handlery konceptów
+  const toggleSelect = (id: number) => {
+    setSelectedIds(prev =>
+      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    );
+  };
+
+  const selectAll = () => {
+    if (selectedIds.length === concepts.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(concepts.map(c => c.id));
+    }
+  };
+
+  const handleGenerateConcepts = async () => {
+    if (!formData.title) return;
+    setLoading(true);
+    setError(null);
+    setStep(2);
+    try {
+      const res = await fetch("/api/generate-concepts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formData),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setConcepts(data.concepts);
+        setSelectedIds(data.concepts.map((c: Concept) => c.id));
+      } else {
+        setError(data.error || "Nie udało się wygenerować konceptów.");
+      }
+    } catch (err) {
+      console.error("Błąd podczas generowania konceptów:", err);
+      setError("Wystąpił nieoczekiwany błąd połączenia.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handler generowania obrazów
+  const handleGenerateImages = async () => {
+    const selectedConcepts = concepts.filter(c => selectedIds.includes(c.id));
+    if (selectedConcepts.length === 0) return;
+
+    setStep(3);
+    setIsGeneratingImages(true);
+    setImageProgress({ current: 0, total: selectedConcepts.length });
+
+    // Inicjalizuj status obrazów
+    const initialImages: GeneratedImage[] = selectedConcepts.map(c => ({
+      conceptId: c.id,
+      url: "",
+      status: "pending" as const,
+    }));
+    setGeneratedImages(initialImages);
+
+    // Generuj obrazy sekwencyjnie (aby nie przekroczyć limitów API)
+    for (let i = 0; i < selectedConcepts.length; i++) {
+      const concept = selectedConcepts[i];
+      setImageProgress({ current: i + 1, total: selectedConcepts.length });
+
+      // Ustaw status "generating" dla bieżącego obrazu
+      setGeneratedImages(prev =>
+        prev.map(img =>
+          img.conceptId === concept.id ? { ...img, status: "generating" } : img
+        )
+      );
+
+      try {
+        const res = await fetch("/api/generate-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: concept.prompt_suggestion,
+            style: formData.style,
+          }),
+        });
+
+        if (res.ok) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          setGeneratedImages(prev =>
+            prev.map(img =>
+              img.conceptId === concept.id ? { ...img, status: "done", url } : img
+            )
+          );
+        } else {
+          const errorData = await res.json().catch(() => ({}));
+          setGeneratedImages(prev =>
+            prev.map(img =>
+              img.conceptId === concept.id
+                ? { ...img, status: "error", error: errorData.error || "Błąd generowania" }
+                : img
+            )
+          );
+        }
+      } catch (err) {
+        setGeneratedImages(prev =>
+          prev.map(img =>
+            img.conceptId === concept.id
+              ? { ...img, status: "error", error: "Błąd połączenia z serwerem" }
+              : img
+          )
+        );
+      }
+
+      // Krótka pauza między żądaniami, aby uniknąć rate-limitów
+      if (i < selectedConcepts.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+    }
+
+    setIsGeneratingImages(false);
+  };
+
+  const completedImages = generatedImages.filter(img => img.status === "done");
+  const errorImages = generatedImages.filter(img => img.status === "error");
+
+  // Przejście do Kroku 4 – inicjalizacja zaznaczonych obrazów
+  const goToStep4 = () => {
+    const doneIds = completedImages.map(img => img.conceptId);
+    setPdfSelectedIds(doneIds);
+    setPdfError(null);
+    setStep(4);
+  };
+
+  // Toggle dla PDF
+  const togglePdfSelect = (id: number) => {
+    setPdfSelectedIds(prev =>
+      prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+    );
+  };
+
+  const selectAllPdf = () => {
+    const allDoneIds = completedImages.map(img => img.conceptId);
+    if (pdfSelectedIds.length === allDoneIds.length) {
+      setPdfSelectedIds([]);
+    } else {
+      setPdfSelectedIds(allDoneIds);
+    }
+  };
+
+  // Pobieranie PDF
+  const handleDownloadPDF = async () => {
+    if (pdfSelectedIds.length === 0) return;
+    setIsGeneratingPdf(true);
+    setPdfError(null);
+
+    try {
+      // Konwertuj blob URLs na base64
+      const selectedImgs = generatedImages.filter(
+        img => img.status === "done" && pdfSelectedIds.includes(img.conceptId)
+      );
+
+      const base64Images: string[] = [];
+      for (const img of selectedImgs) {
+        const response = await fetch(img.url);
+        const blob = await response.blob();
+        const base64 = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.readAsDataURL(blob);
+        });
+        base64Images.push(base64);
+      }
+
+      const res = await fetch("/api/generate-pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          images: base64Images,
+          title: formData.title,
+        }),
+      });
+
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${formData.title || "kolorowanka"}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setPdfError(errData.error || "Nie udało się wygenerować PDF.");
+      }
+    } catch (err) {
+      console.error("Błąd PDF:", err);
+      setPdfError("Wystąpił błąd podczas generowania PDF.");
+    } finally {
+      setIsGeneratingPdf(false);
+    }
+  };
+
+  return (
+    <main className="min-h-screen p-6 lg:p-12 max-w-7xl mx-auto">
+      {/* Header */}
+      <header className="flex justify-between items-center mb-12">
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 premium-gradient rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-200">
+            <Sparkles size={24} />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            Coloring<span className="premium-text">Book</span>.ai
+          </h1>
+        </div>
+        <div className="flex items-center gap-4">
+          <button className="p-2 rounded-full hover:bg-white hover:shadow-sm transition-all text-slate-500">
+            <Settings size={20} />
+          </button>
+          <div className="h-6 w-px bg-slate-200 mx-2"></div>
+          <button className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-sm font-medium hover:shadow-md transition-all">
+            Zaloguj się
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <div className="grid lg:grid-cols-12 gap-12">
+        {/* Sidebar */}
+        <aside className="lg:col-span-3">
+          <nav className="space-y-4">
+            {[
+              { id: 1, label: "Konfiguracja", icon: Settings },
+              { id: 2, label: "Koncepty Treści", icon: BookOpen },
+              { id: 3, label: "Generowanie Obrazów", icon: ImageIcon },
+              { id: 4, label: "Skład PDF i KDP", icon: Layers }
+            ].map((s) => (
+              <div
+                key={s.id}
+                className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${step === s.id
+                  ? "bg-white border-purple-200 shadow-md shadow-purple-50 text-purple-600"
+                  : "border-transparent text-slate-400"
+                  }`}
+              >
+                <div className={`p-2 rounded-lg ${step === s.id ? "bg-purple-50 text-purple-600" : "bg-slate-50 text-slate-400"}`}>
+                  <s.icon size={20} />
+                </div>
+                <span className="font-medium text-sm">{s.label}</span>
+                {step > s.id && <div className="ml-auto w-2 h-2 rounded-full bg-emerald-400" />}
+              </div>
+            ))}
+          </nav>
+
+          <div className="mt-12 p-6 glass rounded-3xl border-white/40 shadow-xl shadow-slate-100 bg-white/40">
+            <h3 className="font-bold text-slate-800 mb-2">Potrzebujesz pomocy?</h3>
+            <p className="text-sm text-slate-500 leading-relaxed mb-4">
+              Nasze AI pomoże Ci przygotować kompletną kolorowankę w mniej niż 10 minut.
+            </p>
+            <button className="text-sm font-semibold text-purple-600 flex items-center gap-1 hover:gap-2 transition-all">
+              Zobacz tutorial <ChevronRight size={16} />
+            </button>
+          </div>
+        </aside>
+
+        {/* Content Area */}
+        <section className="lg:col-span-9 bg-white rounded-[32px] p-8 lg:p-12 shadow-2xl shadow-slate-200/60 border border-slate-100 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 premium-gradient opacity-[0.03] rounded-bl-full pointer-events-none" />
+
+          {/* ========== KROK 1: KONFIGURACJA ========== */}
+          {step === 1 && (
+            <div className="max-w-2xl animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 1: FUNDAMENTY
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-8 tracking-tight">
+                Zaprojektuj swoją nową <br />
+                <span className="premium-text underline decoration-purple-200 underline-offset-8">kolorowankę Marzeń</span>
+              </h2>
+
+              <div className="space-y-6">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Tytuł lub Temat Przewodni</label>
+                  <input
+                    type="text"
+                    placeholder="np. Magiczne Ogrody, Koty w Kosmosie..."
+                    className="w-full px-5 py-4 rounded-2xl bg-slate-50 border border-slate-100 focus:bg-white focus:border-purple-300 focus:ring-4 focus:ring-purple-50 transition-all outline-none text-slate-600 font-medium"
+                    value={formData.title}
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  />
+                </div>
+
+                <div className="grid md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-2">Kategoria</label>
+                    <select
+                      className="w-full px-5 py-4 rounded-2xl bg-slate-50 border border-slate-100 focus:bg-white focus:border-purple-300 transition-all outline-none text-slate-600 font-medium appearance-none cursor-pointer"
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                    >
+                      <option value="Zwierzęta">Zwierzęta</option>
+                      <option value="Krajobrazy">Krajobrazy</option>
+                      <option value="Fantasy">Fantasy</option>
+                      <option value="Mandale">Mandale</option>
+                      <option value="Dla Dzieci">Dla Dzieci</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-slate-700 mb-2">Styl Artystyczny</label>
+                    <div className="flex gap-2">
+                      {['Minimalistyczny', 'Szczegółowy', 'Komiksowy'].map(s => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, style: s })}
+                          className={`flex-1 py-4 rounded-2xl border transition-all text-xs font-bold ${formData.style === s
+                            ? "bg-purple-50 border-purple-200 text-purple-600"
+                            : "bg-slate-50 border-slate-100 text-slate-500 hover:border-purple-200"
+                            }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-6 bg-slate-50 rounded-3xl border border-dashed border-slate-200 mt-8">
+                  <div className="flex justify-between items-center mb-6">
+                    <h4 className="font-bold text-slate-800 flex items-center gap-2">
+                      <Palette size={18} className="text-purple-500" /> Wstępna konfiguracja
+                    </h4>
+                    <span className="text-xs text-slate-400 font-medium">Auto-zapis włączony</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                      <span className="block text-xs text-slate-400 mb-1">Strony</span>
+                      <span className="font-bold text-slate-700 uppercase">{formData.pages} Arkuszy</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                      <span className="block text-xs text-slate-400 mb-1">Format</span>
+                      <span className="font-bold text-slate-700 uppercase">8.5&quot; x 11&quot;</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+                      <span className="block text-xs text-slate-400 mb-1">Rodzaj</span>
+                      <span className="font-bold text-slate-700 uppercase">Premium PDF</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-8 flex justify-end">
+                  <button
+                    onClick={handleGenerateConcepts}
+                    disabled={!formData.title || loading}
+                    className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-3 disabled:opacity-50"
+                  >
+                    Przejdź do Konceptów <Plus size={20} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 2: KONCEPTY ========== */}
+          {step === 2 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <div className="flex justify-between items-start mb-4">
+                <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase">
+                  KROK 2: KONCEPTY TREŚCI
+                </span>
+                {!loading && !error && concepts.length > 0 && (
+                  <button
+                    onClick={selectAll}
+                    className="text-[10px] font-bold text-slate-400 hover:text-purple-600 transition-all uppercase tracking-widest"
+                  >
+                    {selectedIds.length === concepts.length ? "Odznacz wszystko" : "Zaznacz wszystko"}
+                  </button>
+                )}
+              </div>
+              <h2 className="text-3xl font-bold text-slate-900 mb-8 tracking-tight">
+                Nasze propozycje dla: <span className="premium-text">{formData.title}</span>
+              </h2>
+
+              {loading ? (
+                <div className="flex flex-col items-center justify-center py-20 text-center">
+                  <div className="w-20 h-20 rounded-full bg-purple-50 flex items-center justify-center mb-6 relative">
+                    <Sparkles size={32} className="text-purple-500 animate-pulse" />
+                    <div className="absolute inset-0 border-4 border-purple-100 border-t-purple-500 rounded-full animate-spin"></div>
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-800 mb-2">Gemini AI myśli...</h3>
+                  <p className="text-slate-500 max-w-sm">
+                    Projektujemy listę unikalnych scen i promptów dla Twojej kolorowanki. To może potrwać do 30 sekund.
+                  </p>
+                </div>
+              ) : error ? (
+                <div className="flex flex-col items-center justify-center py-20 text-center">
+                  <div className="w-16 h-16 rounded-full bg-red-50 flex items-center justify-center mb-4 text-red-500">
+                    <AlertCircle size={32} />
+                  </div>
+                  <h3 className="text-xl font-bold text-slate-800 mb-2">Ups! Coś poszło nie tak</h3>
+                  <p className="text-red-500/80 max-w-sm mb-6 font-medium text-sm">
+                    {error}
+                  </p>
+                  <button
+                    onClick={handleGenerateConcepts}
+                    className="px-6 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold transition-all flex items-center gap-2"
+                  >
+                    <RefreshCw size={16} /> Spróbuj ponownie
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="grid md:grid-cols-2 gap-4 max-h-[500px] overflow-y-auto pr-4">
+                    {concepts.map((c) => (
+                      <div
+                        key={c.id}
+                        onClick={() => toggleSelect(c.id)}
+                        className={`p-5 rounded-2xl border transition-all cursor-pointer group relative ${selectedIds.includes(c.id)
+                          ? "bg-white border-purple-200 shadow-md ring-1 ring-purple-100"
+                          : "bg-slate-50 border-slate-100 hover:border-slate-200"
+                          }`}
+                      >
+                        <div className="flex justify-between items-start mb-3">
+                          <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold border transition-all ${selectedIds.includes(c.id)
+                            ? "bg-purple-600 border-purple-600 text-white"
+                            : "bg-white border-slate-100 text-slate-300"
+                            }`}>
+                            {c.id}
+                          </span>
+                          <div className={`transition-all ${selectedIds.includes(c.id) ? "text-purple-500" : "text-slate-200"}`}>
+                            {selectedIds.includes(c.id) ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+                          </div>
+                        </div>
+                        <p className={`text-sm font-medium leading-relaxed transition-all ${selectedIds.includes(c.id) ? "text-slate-700" : "text-slate-400"
+                          }`}>
+                          {c.concept}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="pt-8 flex justify-between items-center">
+                    <button onClick={() => setStep(1)} className="text-slate-400 font-bold text-sm hover:text-slate-600">
+                      Wróć do edycji
+                    </button>
+                    <button
+                      onClick={handleGenerateImages}
+                      disabled={selectedIds.length === 0}
+                      className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-3 disabled:opacity-50"
+                    >
+                      Generuj {selectedIds.length} Obrazów <ImageIcon size={20} />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ========== KROK 3: GENEROWANIE OBRAZÓW ========== */}
+          {step === 3 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 3: GENEROWANIE OBRAZÓW
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">
+                Tworzenie stron kolorowanki
+              </h2>
+              <p className="text-slate-500 mb-8 text-sm">
+                {isGeneratingImages
+                  ? `Generuję obraz ${imageProgress.current} z ${imageProgress.total}... Każdy obraz może zająć do minuty.`
+                  : `Gotowe! Wygenerowano ${completedImages.length} z ${generatedImages.length} obrazów.`
+                }
+              </p>
+
+              {/* Pasek postępu */}
+              <div className="mb-8">
+                <div className="flex justify-between text-xs font-bold text-slate-400 mb-2">
+                  <span>Postęp generowania</span>
+                  <span>{completedImages.length + errorImages.length} / {generatedImages.length}</span>
+                </div>
+                <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className="h-full premium-gradient rounded-full transition-all duration-500 ease-out"
+                    style={{ width: `${generatedImages.length > 0 ? ((completedImages.length + errorImages.length) / generatedImages.length) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Siatka obrazów */}
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 max-h-[500px] overflow-y-auto pr-2">
+                {generatedImages.map((img) => {
+                  const concept = concepts.find(c => c.id === img.conceptId);
+                  return (
+                    <div
+                      key={img.conceptId}
+                      className={`aspect-square rounded-2xl border-2 overflow-hidden relative group transition-all ${img.status === "done"
+                        ? "border-emerald-200 shadow-md"
+                        : img.status === "error"
+                          ? "border-red-200 bg-red-50"
+                          : img.status === "generating"
+                            ? "border-purple-200 bg-purple-50"
+                            : "border-slate-100 bg-slate-50"
+                        }`}
+                    >
+                      {img.status === "done" && img.url && (
+                        <>
+                          <img
+                            src={img.url}
+                            alt={concept?.concept || "Kolorowanka"}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-3 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <p className="text-white text-[10px] font-medium line-clamp-2">
+                              {concept?.concept}
+                            </p>
+                          </div>
+                          <div className="absolute top-2 right-2">
+                            <CheckCircle2 size={20} className="text-emerald-500 bg-white rounded-full" />
+                          </div>
+                        </>
+                      )}
+                      {img.status === "generating" && (
+                        <div className="flex flex-col items-center justify-center h-full p-4 text-center">
+                          <Loader2 size={28} className="text-purple-500 animate-spin mb-3" />
+                          <p className="text-[10px] text-purple-600 font-bold">Generuję...</p>
+                          <p className="text-[9px] text-slate-400 mt-1 line-clamp-2">{concept?.concept}</p>
+                        </div>
+                      )}
+                      {img.status === "pending" && (
+                        <div className="flex flex-col items-center justify-center h-full p-4 text-center">
+                          <ImageIcon size={24} className="text-slate-300 mb-2" />
+                          <p className="text-[10px] text-slate-400 font-medium">W kolejce</p>
+                        </div>
+                      )}
+                      {img.status === "error" && (
+                        <div className="flex flex-col items-center justify-center h-full p-4 text-center">
+                          <AlertCircle size={24} className="text-red-400 mb-2" />
+                          <p className="text-[10px] text-red-500 font-bold">Błąd</p>
+                          <p className="text-[9px] text-red-400 mt-1">{img.error}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Przyciski nawigacji */}
+              <div className="pt-8 flex justify-between items-center">
+                <button
+                  onClick={() => setStep(2)}
+                  disabled={isGeneratingImages}
+                  className="text-slate-400 font-bold text-sm hover:text-slate-600 disabled:opacity-50"
+                >
+                  Wróć do konceptów
+                </button>
+                {!isGeneratingImages && completedImages.length > 0 && (
+                  <button
+                    onClick={goToStep4}
+                    className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-3"
+                  >
+                    Przejdź do PDF <Download size={20} />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 4: SKŁAD PDF ========== */}
+          {step === 4 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <div className="flex justify-between items-start mb-4">
+                <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase">
+                  KROK 4: SKŁAD PDF I KDP
+                </span>
+                <button
+                  onClick={selectAllPdf}
+                  className="text-[10px] font-bold text-slate-400 hover:text-purple-600 transition-all uppercase tracking-widest"
+                >
+                  {pdfSelectedIds.length === completedImages.length ? "Odznacz wszystko" : "Zaznacz wszystko"}
+                </button>
+              </div>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">
+                Składanie Twojej kolorowanki
+              </h2>
+              <p className="text-slate-500 mb-6 text-sm">
+                Zaznacz strony, które mają znaleźć się w finalnym PDF. Pierwszy zaznaczony obraz będzie okładką.
+              </p>
+
+              {/* Siatka miniaturek z zaznaczaniem */}
+              <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 max-h-[400px] overflow-y-auto pr-2 mb-6">
+                {completedImages.map((img, index) => {
+                  const concept = concepts.find(c => c.id === img.conceptId);
+                  const isSelected = pdfSelectedIds.includes(img.conceptId);
+                  return (
+                    <div
+                      key={img.conceptId}
+                      onClick={() => togglePdfSelect(img.conceptId)}
+                      className={`relative aspect-[3/4] rounded-xl border-2 overflow-hidden cursor-pointer group transition-all ${isSelected
+                          ? "border-purple-400 shadow-lg ring-2 ring-purple-200"
+                          : "border-slate-200 opacity-50 hover:opacity-80"
+                        }`}
+                    >
+                      <img
+                        src={img.url}
+                        alt={concept?.concept || `Strona ${index + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      {/* Numer strony */}
+                      <div className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md flex items-center justify-center text-[9px] font-bold transition-all ${isSelected
+                          ? "bg-purple-600 text-white"
+                          : "bg-white/80 text-slate-400 border border-slate-200"
+                        }`}>
+                        {index + 1}
+                      </div>
+                      {/* Checkbox */}
+                      <div className="absolute top-1.5 right-1.5">
+                        {isSelected
+                          ? <CheckCircle2 size={16} className="text-purple-500 bg-white rounded-full" />
+                          : <Circle size={16} className="text-slate-300 bg-white/80 rounded-full" />
+                        }
+                      </div>
+                      {/* Etykieta okładki */}
+                      {isSelected && pdfSelectedIds[0] === img.conceptId && (
+                        <div className="absolute bottom-0 left-0 right-0 bg-purple-600 text-white text-[8px] font-bold text-center py-0.5">
+                          OKŁADKA
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Podsumowanie */}
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 mb-6">
+                <div className="grid grid-cols-3 gap-4 text-center">
+                  <div>
+                    <span className="block text-xs text-slate-400">Zaznaczone strony</span>
+                    <span className="font-bold text-lg text-slate-800">{pdfSelectedIds.length}</span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-400">Format</span>
+                    <span className="font-bold text-lg text-slate-800">8.5&quot; × 11&quot;</span>
+                  </div>
+                  <div>
+                    <span className="block text-xs text-slate-400">Łączne strony PDF</span>
+                    <span className="font-bold text-lg text-slate-800">{pdfSelectedIds.length > 0 ? pdfSelectedIds.length * 2 + 2 : 0}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Błąd PDF */}
+              {pdfError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm font-medium mb-6 text-center">
+                  {pdfError}
+                </div>
+              )}
+
+              {/* Przyciski */}
+              <div className="flex justify-between items-center">
+                <button
+                  onClick={() => setStep(3)}
+                  className="text-slate-400 font-bold text-sm hover:text-slate-600"
+                >
+                  Wróć do obrazów
+                </button>
+                <button
+                  onClick={handleDownloadPDF}
+                  disabled={pdfSelectedIds.length === 0 || isGeneratingPdf}
+                  className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-3 disabled:opacity-50"
+                >
+                  {isGeneratingPdf ? (
+                    <><Loader2 size={20} className="animate-spin" /> Generuję PDF...</>
+                  ) : (
+                    <><Download size={20} /> Pobierz PDF ({pdfSelectedIds.length} stron)</>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Footer */}
+      <footer className="mt-12 text-center text-slate-400 text-xs border-t border-slate-100 pt-8 pb-12">
+        <p>&copy; 2026 ColoringBook.ai by Bartłomiej Żubkowski Logic. Wszystkie prawa zastrzeżone.</p>
+      </footer>
+    </main>
+  );
+}
