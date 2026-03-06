@@ -40,9 +40,8 @@ export default function Home() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [formData, setFormData] = useState({
     title: "",
-    category: "Zwierzęta",
-    style: "Szczegółowy",
-    pages: 20
+    style: "",
+    pages: 10
   });
 
   // Stan generowania obrazów
@@ -342,52 +341,49 @@ export default function Home() {
                   />
                 </div>
 
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Kategoria</label>
-                    <select
-                      className="w-full px-5 py-4 rounded-2xl bg-slate-50 border border-slate-100 focus:bg-white focus:border-purple-300 transition-all outline-none text-slate-600 font-medium appearance-none cursor-pointer"
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    >
-                      <option value="Zwierzęta">Zwierzęta</option>
-                      <option value="Krajobrazy">Krajobrazy</option>
-                      <option value="Fantasy">Fantasy</option>
-                      <option value="Mandale">Mandale</option>
-                      <option value="Dla Dzieci">Dla Dzieci</option>
-                    </select>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Styl i sugestie</label>
+                  <input
+                    type="text"
+                    placeholder="np. Horror creepy, kawaii, bold and easy, mandala, fantasy..."
+                    className="w-full px-5 py-4 rounded-2xl bg-slate-50 border border-slate-100 focus:bg-white focus:border-purple-300 focus:ring-4 focus:ring-purple-50 transition-all outline-none text-slate-600 font-medium"
+                    value={formData.style}
+                    onChange={(e) => setFormData({ ...formData, style: e.target.value })}
+                  />
+                  <p className="text-xs text-slate-400 mt-2 ml-1">Opisz styl, klimat lub dodaj słowa kluczowe, które pomogą AI wygenerować lepsze koncepty.</p>
+                </div>
+
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-sm font-semibold text-slate-700">Liczba konceptów</label>
+                    <span className="text-sm font-bold text-purple-600 bg-purple-50 px-3 py-1 rounded-full">{formData.pages}</span>
                   </div>
-                  <div>
-                    <label className="block text-sm font-semibold text-slate-700 mb-2">Styl Artystyczny</label>
-                    <div className="flex gap-2">
-                      {['Minimalistyczny', 'Szczegółowy', 'Komiksowy'].map(s => (
-                        <button
-                          key={s}
-                          type="button"
-                          onClick={() => setFormData({ ...formData, style: s })}
-                          className={`flex-1 py-4 rounded-2xl border transition-all text-xs font-bold ${formData.style === s
-                            ? "bg-purple-50 border-purple-200 text-purple-600"
-                            : "bg-slate-50 border-slate-100 text-slate-500 hover:border-purple-200"
-                            }`}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={50}
+                    value={formData.pages}
+                    onChange={(e) => setFormData({ ...formData, pages: parseInt(e.target.value) })}
+                    className="w-full h-2 bg-slate-100 rounded-full appearance-none cursor-pointer accent-purple-500"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400 font-medium mt-1">
+                    <span>1</span>
+                    <span>10</span>
+                    <span>25</span>
+                    <span>50</span>
                   </div>
                 </div>
 
-                <div className="p-6 bg-slate-50 rounded-3xl border border-dashed border-slate-200 mt-8">
+                <div className="p-6 bg-slate-50 rounded-3xl border border-dashed border-slate-200 mt-4">
                   <div className="flex justify-between items-center mb-6">
                     <h4 className="font-bold text-slate-800 flex items-center gap-2">
-                      <Palette size={18} className="text-purple-500" /> Wstępna konfiguracja
+                      <Palette size={18} className="text-purple-500" /> Podsumowanie
                     </h4>
-                    <span className="text-xs text-slate-400 font-medium">Auto-zapis włączony</span>
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
-                      <span className="block text-xs text-slate-400 mb-1">Strony</span>
-                      <span className="font-bold text-slate-700 uppercase">{formData.pages} Arkuszy</span>
+                      <span className="block text-xs text-slate-400 mb-1">Koncepty</span>
+                      <span className="font-bold text-slate-700 uppercase">{formData.pages} stron</span>
                     </div>
                     <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
                       <span className="block text-xs text-slate-400 mb-1">Format</span>
@@ -647,8 +643,8 @@ export default function Home() {
                       key={img.conceptId}
                       onClick={() => togglePdfSelect(img.conceptId)}
                       className={`relative aspect-[3/4] rounded-xl border-2 overflow-hidden cursor-pointer group transition-all ${isSelected
-                          ? "border-purple-400 shadow-lg ring-2 ring-purple-200"
-                          : "border-slate-200 opacity-50 hover:opacity-80"
+                        ? "border-purple-400 shadow-lg ring-2 ring-purple-200"
+                        : "border-slate-200 opacity-50 hover:opacity-80"
                         }`}
                     >
                       <img
@@ -658,8 +654,8 @@ export default function Home() {
                       />
                       {/* Numer strony */}
                       <div className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md flex items-center justify-center text-[9px] font-bold transition-all ${isSelected
-                          ? "bg-purple-600 text-white"
-                          : "bg-white/80 text-slate-400 border border-slate-200"
+                        ? "bg-purple-600 text-white"
+                        : "bg-white/80 text-slate-400 border border-slate-200"
                         }`}>
                         {index + 1}
                       </div>

@@ -34,12 +34,19 @@ async function tryGenerateWithFallback(prompt: string): Promise<string> {
 
 export async function POST(req: Request) {
   try {
-    const { title, category, style, pages = 20 } = await req.json();
+    const { title, style, pages = 10 } = await req.json();
 
-    const prompt = `Jesteś ekspertem od tworzenia kolorowanek dla KDP i Etsy. 
-Użytkownik chce stworzyć kolorowankę o temacie: "${title}" w kategorii "${category}" i stylu "${style}".
+    const styleHint = style ? `\nStyl i klimat: "${style}".` : "";
+
+    const prompt = `Jesteś ekspertem od tworzenia profesjonalnych kolorowanek dla KDP Amazon i Etsy.
+Użytkownik chce stworzyć kolorowankę o temacie: "${title}".${styleHint}
 Wygeneruj listę ${pages} unikalnych, kreatywnych i szczegółowych opisów scen do kolorowania (konceptów) dla każdej strony.
-Każdy opis powinien być zwięzły, ale pobudzający wyobraźnię i nadający się do zamiany na prompt graficzny.
+Każdy opis powinien:
+- Być zwięzły, ale precyzyjny i pobudzający wyobraźnię
+- Opisywać jedną konkretną scenę (nie abstrakcję)
+- Nadawać się do wygenerowania jako czarno-biały line-art (kolorowanka)
+
+Każdy prompt_suggestion powinien być po angielsku i zawierać szczegóły kompozycji, perspektywy i elementów sceny.
 
 WAŻNE: Zwróć wynik wyłącznie w formacie JSON (bez markdown, bez backticks) jako tablicę obiektów:
 [
