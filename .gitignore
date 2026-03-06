@@ -24,3 +24,5 @@ next-env.d.ts
 
 # temp test files
 *.tmp
+
+.vercel

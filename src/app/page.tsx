@@ -15,7 +15,10 @@ import {
   Loader2,
   Download,
   AlertCircle,
-  RefreshCw
+  RefreshCw,
+  Pencil,
+  RotateCcw,
+  Save
 } from "lucide-react";
 
 interface Concept {
@@ -54,8 +57,14 @@ export default function Home() {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
+  // Stan edycji konceptu
+  const [editingConceptId, setEditingConceptId] = useState<number | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
+
   // Handlery konceptów
   const toggleSelect = (id: number) => {
+    if (editingConceptId === id) return; // nie zmieniaj zaznaczenia podczas edycji
     setSelectedIds(prev =>
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
     );
@@ -67,6 +76,59 @@ export default function Home() {
     } else {
       setSelectedIds(concepts.map(c => c.id));
     }
+  };
+
+  const startEditConcept = (id: number, text: string) => {
+    setEditingConceptId(id);
+    setEditingText(text);
+  };
+
+  const saveEditConcept = () => {
+    if (editingConceptId === null) return;
+    setConcepts(prev =>
+      prev.map(c =>
+        c.id === editingConceptId ? { ...c, concept: editingText } : c
+      )
+    );
+    setEditingConceptId(null);
+    setEditingText("");
+  };
+
+  const regenerateConcept = async (id: number) => {
+    setRegeneratingId(id);
+    try {
+      const res = await fetch("/api/generate-concepts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title,
+          style: formData.style,
+          pages: 1,
+        }),
+      });
+      const data = await res.json();
+      if (data.success && data.concepts?.length > 0) {
+        const newConcept = data.concepts[0];
+        setConcepts(prev =>
+          prev.map(c =>
+            c.id === id ? { ...c, concept: newConcept.concept, prompt_suggestion: newConcept.prompt_suggestion } : c
+          )
+        );
+      }
+    } catch (err) {
+      console.error("Błąd regeneracji:", err);
+    } finally {
+      setRegeneratingId(null);
+    }
+  };
+
+  const downloadImage = (url: string, name: string) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${name}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   const handleGenerateConcepts = async () => {
@@ -462,27 +524,71 @@ export default function Home() {
                     {concepts.map((c) => (
                       <div
                         key={c.id}
-                        onClick={() => toggleSelect(c.id)}
-                        className={`p-5 rounded-2xl border transition-all cursor-pointer group relative ${selectedIds.includes(c.id)
+                        className={`p-5 rounded-2xl border transition-all relative ${selectedIds.includes(c.id)
                           ? "bg-white border-purple-200 shadow-md ring-1 ring-purple-100"
                           : "bg-slate-50 border-slate-100 hover:border-slate-200"
                           }`}
                       >
                         <div className="flex justify-between items-start mb-3">
-                          <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold border transition-all ${selectedIds.includes(c.id)
-                            ? "bg-purple-600 border-purple-600 text-white"
-                            : "bg-white border-slate-100 text-slate-300"
-                            }`}>
+                          <span
+                            onClick={() => toggleSelect(c.id)}
+                            className={`w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold border transition-all cursor-pointer ${selectedIds.includes(c.id)
+                              ? "bg-purple-600 border-purple-600 text-white"
+                              : "bg-white border-slate-100 text-slate-300 hover:border-purple-300"
+                              }`}
+                          >
                             {c.id}
                           </span>
-                          <div className={`transition-all ${selectedIds.includes(c.id) ? "text-purple-500" : "text-slate-200"}`}>
-                            {selectedIds.includes(c.id) ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+                          <div className="flex items-center gap-1">
+                            {editingConceptId === c.id ? (
+                              <button
+                                onClick={saveEditConcept}
+                                className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition-all"
+                                title="Zapisz"
+                              >
+                                <Save size={14} />
+                              </button>
+                            ) : (
+                              <button
+                                onClick={(e) => { e.stopPropagation(); startEditConcept(c.id, c.concept); }}
+                                className="p-1.5 rounded-lg bg-slate-50 text-slate-400 hover:bg-purple-50 hover:text-purple-500 transition-all"
+                                title="Edytuj"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                            )}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); regenerateConcept(c.id); }}
+                              disabled={regeneratingId === c.id}
+                              className="p-1.5 rounded-lg bg-slate-50 text-slate-400 hover:bg-orange-50 hover:text-orange-500 transition-all disabled:opacity-50"
+                              title="Generuj ponownie"
+                            >
+                              <RotateCcw size={14} className={regeneratingId === c.id ? "animate-spin" : ""} />
+                            </button>
+                            <div
+                              onClick={() => toggleSelect(c.id)}
+                              className={`cursor-pointer transition-all ${selectedIds.includes(c.id) ? "text-purple-500" : "text-slate-200 hover:text-slate-400"}`}
+                            >
+                              {selectedIds.includes(c.id) ? <CheckCircle2 size={18} /> : <Circle size={18} />}
+                            </div>
                           </div>
                         </div>
-                        <p className={`text-sm font-medium leading-relaxed transition-all ${selectedIds.includes(c.id) ? "text-slate-700" : "text-slate-400"
-                          }`}>
-                          {c.concept}
-                        </p>
+                        {editingConceptId === c.id ? (
+                          <textarea
+                            value={editingText}
+                            onChange={(e) => setEditingText(e.target.value)}
+                            className="w-full text-sm font-medium leading-relaxed text-slate-700 bg-white border border-purple-200 rounded-xl p-3 outline-none focus:ring-2 focus:ring-purple-100 resize-none"
+                            rows={3}
+                            autoFocus
+                          />
+                        ) : (
+                          <p
+                            onClick={() => toggleSelect(c.id)}
+                            className={`text-sm font-medium leading-relaxed transition-all cursor-pointer ${selectedIds.includes(c.id) ? "text-slate-700" : "text-slate-400"}`}
+                          >
+                            {c.concept}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -557,9 +663,15 @@ export default function Home() {
                             className="w-full h-full object-cover"
                           />
                           <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-3 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <p className="text-white text-[10px] font-medium line-clamp-2">
+                            <p className="text-white text-[10px] font-medium line-clamp-2 mb-2">
                               {concept?.concept}
                             </p>
+                            <button
+                              onClick={() => downloadImage(img.url, `kolorowanka-${img.conceptId}`)}
+                              className="w-full py-1.5 bg-white/20 hover:bg-white/40 backdrop-blur-sm rounded-lg text-white text-[10px] font-bold flex items-center justify-center gap-1 transition-all"
+                            >
+                              <Download size={12} /> Pobierz
+                            </button>
                           </div>
                           <div className="absolute top-2 right-2">
                             <CheckCircle2 size={20} className="text-emerald-500 bg-white rounded-full" />
