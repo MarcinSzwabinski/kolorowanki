@@ -57,6 +57,12 @@ export default function Home() {
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
+  // Stan okładki
+  const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
+  const [isGeneratingCover, setIsGeneratingCover] = useState(false);
+  const [coverError, setCoverError] = useState<string | null>(null);
+  const [selectedCoverImageId, setSelectedCoverImageId] = useState<number | null>(null);
+
   // Stan edycji konceptu
   const [editingConceptId, setEditingConceptId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
@@ -241,7 +247,69 @@ export default function Home() {
     const doneIds = completedImages.map(img => img.conceptId);
     setPdfSelectedIds(doneIds);
     setPdfError(null);
+    setCoverError(null);
+    // Ustaw pierwszy obraz jako domyślny do okładki
+    if (doneIds.length > 0 && !selectedCoverImageId) {
+      setSelectedCoverImageId(doneIds[0]);
+    }
     setStep(4);
+  };
+
+  // Generowanie okładki
+  const handleGenerateCover = async () => {
+    if (!selectedCoverImageId) return;
+    setIsGeneratingCover(true);
+    setCoverError(null);
+
+    try {
+      const coverImg = generatedImages.find(
+        img => img.conceptId === selectedCoverImageId && img.status === "done"
+      );
+      if (!coverImg) throw new Error("Nie znaleziono wybranego obrazu.");
+
+      // Konwertuj blob URL na base64
+      const response = await fetch(coverImg.url);
+      const blob = await response.blob();
+      const base64 = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.readAsDataURL(blob);
+      });
+
+      const res = await fetch("/api/generate-cover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: base64,
+          title: formData.title,
+          author: "Bart\u0142omiej \u017bubkowski",
+        }),
+      });
+
+      if (res.ok) {
+        const coverBlob = await res.blob();
+        const url = URL.createObjectURL(coverBlob);
+        setCoverImageUrl(url);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setCoverError(errData.error || "Nie uda\u0142o si\u0119 wygenerowa\u0107 ok\u0142adki.");
+      }
+    } catch (err: any) {
+      console.error("B\u0142\u0105d ok\u0142adki:", err);
+      setCoverError(err.message || "Wyst\u0105pi\u0142 b\u0142\u0105d.");
+    } finally {
+      setIsGeneratingCover(false);
+    }
+  };
+
+  const handleDownloadCover = () => {
+    if (!coverImageUrl) return;
+    const a = document.createElement("a");
+    a.href = coverImageUrl;
+    a.download = `okladka-${formData.title || "kolorowanka"}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
   };
 
   // Toggle dla PDF
@@ -787,6 +855,66 @@ export default function Home() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* ===== SEKCJA OKŁADKI ===== */}
+              <div className="p-6 bg-gradient-to-br from-purple-50 to-indigo-50 rounded-3xl border border-purple-100 mb-6">
+                <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
+                  <Sparkles size={18} className="text-purple-500" /> Okładka "Przed i Po"
+                </h3>
+                <p className="text-xs text-slate-500 mb-4">
+                  Wybierz ilustrację bazową. AI pokoloruje prawą połowę (styl kredek ołówkowych), lewa pozostanie jako lineart.
+                </p>
+
+                {/* Wybór obrazu na okładkę */}
+                <div className="flex gap-2 mb-4 overflow-x-auto pb-2">
+                  {completedImages.map((img) => (
+                    <div
+                      key={img.conceptId}
+                      onClick={() => setSelectedCoverImageId(img.conceptId)}
+                      className={`flex-shrink-0 w-16 h-16 rounded-lg border-2 overflow-hidden cursor-pointer transition-all ${selectedCoverImageId === img.conceptId
+                          ? "border-purple-500 ring-2 ring-purple-200 scale-105"
+                          : "border-slate-200 opacity-60 hover:opacity-100"
+                        }`}
+                    >
+                      <img src={img.url} alt="" className="w-full h-full object-cover" />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-3">
+                  <button
+                    onClick={handleGenerateCover}
+                    disabled={!selectedCoverImageId || isGeneratingCover}
+                    className="premium-gradient text-white px-6 py-3 rounded-xl font-bold text-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center gap-2 disabled:opacity-50"
+                  >
+                    {isGeneratingCover ? (
+                      <><Loader2 size={16} className="animate-spin" /> Generuję okładkę...</>
+                    ) : (
+                      <><Sparkles size={16} /> Generuj okładkę</>
+                    )}
+                  </button>
+                  {coverImageUrl && (
+                    <button
+                      onClick={handleDownloadCover}
+                      className="px-6 py-3 bg-white border border-purple-200 text-purple-600 rounded-xl font-bold text-sm hover:bg-purple-50 transition-all flex items-center gap-2"
+                    >
+                      <Download size={16} /> Pobierz okładkę (PNG)
+                    </button>
+                  )}
+                </div>
+
+                {coverError && (
+                  <div className="mt-3 p-2 bg-red-50 border border-red-200 rounded-lg text-red-500 text-xs font-medium">
+                    {coverError}
+                  </div>
+                )}
+
+                {coverImageUrl && (
+                  <div className="mt-4 rounded-2xl overflow-hidden border border-purple-200 shadow-lg">
+                    <img src={coverImageUrl} alt="Okładka" className="w-full" />
+                  </div>
+                )}
               </div>
 
               {/* Podsumowanie */}
