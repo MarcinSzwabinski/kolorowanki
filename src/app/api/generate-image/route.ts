@@ -16,13 +16,13 @@ export async function POST(req: Request) {
     try {
         const { prompt, style } = await req.json();
 
-        const finalPrompt = `Professional coloring book page illustration. 
-STYLE: Clean vector-like line art with varying line weights (thick outlines, thin details). 
-COLORS: ONLY pure black lines (#000000) on pure white background (#FFFFFF). 
+        const finalPrompt = `Professional coloring book page illustration in PORTRAIT orientation (3:4 aspect ratio, taller than wide).
+STYLE: Clean vector-like line art with varying line weights (thick outlines, thin details).
+COLORS: ONLY pure black lines (#000000) on pure white background (#FFFFFF).
 ABSOLUTELY NO: shading, gradients, grey tones, halftones, crosshatching fills, colors, text, watermarks, signatures.
-COMPOSITION: Single centered illustration filling 80% of the page, with clear distinct areas meant to be colored in.
+COMPOSITION: Single centered illustration filling 80% of the page, with clear distinct areas meant to be colored in. The image MUST be in portrait/vertical orientation matching 8.5x11 inch page format.
 LINES: Smooth, confident, professional-quality outlines. All shapes must be fully closed for easy coloring.
-DETAIL LEVEL: ${style === 'Minimalistyczny' ? 'Simple, bold outlines with large open areas' : style === 'Komiksowy' ? 'Comic/cartoon style with exaggerated proportions and bold outlines' : 'Intricate details with many small areas to color, decorative patterns and textures'}.
+DETAIL LEVEL: ${style ? style : 'Intricate details with many small areas to color, decorative patterns and textures'}.
 SUBJECT: ${prompt}`;
 
         let imageBase64: string | null = null;

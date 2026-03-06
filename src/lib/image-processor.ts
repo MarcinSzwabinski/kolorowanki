@@ -14,8 +14,8 @@ export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
 
 /**
  * Tworzy profesjonalną okładkę kolorowanki.
- * Kompozycja "Przed i Po": lewa strona = lineart (B&W), prawa = kolorowa.
- * Typografia: tytuł na górze, autor na dole.
+ * Kompozycja "Przed i Po": lewa strona = lineart (B&W), prawa = pokolorowana AI.
+ * Typografia: tytuł na górze (bold), autor na dole.
  * Wymiar: 2550 x 3300 px (8.5" x 11" @ 300 DPI)
  */
 export async function createBookCover(
@@ -27,20 +27,22 @@ export async function createBookCover(
     const COVER_WIDTH = 2550;
     const COVER_HEIGHT = 3300;
     const HALF_WIDTH = Math.floor(COVER_WIDTH / 2);
-    const IMAGE_TOP = 400;  // Miejsce na tytuł
-    const IMAGE_HEIGHT = COVER_HEIGHT - 700; // Miejsce na tytuł i autora
+    const TITLE_HEIGHT = 450;
+    const AUTHOR_HEIGHT = 300;
+    const IMAGE_HEIGHT = COVER_HEIGHT - TITLE_HEIGHT - AUTHOR_HEIGHT;
 
-    // Przygotuj obie połówki
+    // Przygotuj lewą połówkę (lineart - czarno-biały)
     const leftHalf = await sharp(lineartBuffer)
-        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover" })
+        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "right" })
         .grayscale()
         .linear(1.5, -0.2)
         .threshold(180)
         .png()
         .toBuffer();
 
+    // Przygotuj prawą połówkę (kolorowa)
     const rightHalf = await sharp(coloredBuffer)
-        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover" })
+        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "left" })
         .png()
         .toBuffer();
 
@@ -56,57 +58,53 @@ export async function createBookCover(
         .replace(/>/g, "&gt;");
 
     // Dynamiczny rozmiar czcionki tytułu
-    const titleFontSize = safeTitle.length > 30 ? 80 : safeTitle.length > 20 ? 100 : 120;
+    const titleFontSize = safeTitle.length > 35 ? 90 : safeTitle.length > 25 ? 110 : safeTitle.length > 15 ? 130 : 150;
 
-    // SVG nakładka z typografią
+    // SVG nakładka z typografią (system fonts only - sharp nie ładuje Google Fonts)
     const svgOverlay = Buffer.from(`
         <svg width="${COVER_WIDTH}" height="${COVER_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-                <style>
-                    @import url('https://fonts.googleapis.com/css2?family=League+Spartan:wght@900');
-                </style>
-            </defs>
+            <!-- Tło tytułu -->
+            <rect x="0" y="0" width="${COVER_WIDTH}" height="${TITLE_HEIGHT}" fill="white"/>
             
-            <!-- Tło tytułu (gradient) -->
-            <rect x="0" y="0" width="${COVER_WIDTH}" height="${IMAGE_TOP}" fill="white"/>
-            
-            <!-- Tytuł -->
+            <!-- Tytuł - wycentrowany na górze -->
             <text 
                 x="${COVER_WIDTH / 2}" 
-                y="${IMAGE_TOP / 2 + 20}" 
+                y="${TITLE_HEIGHT / 2 + 15}" 
                 text-anchor="middle" 
                 dominant-baseline="middle"
-                font-family="'League Spartan', Arial Black, sans-serif" 
+                font-family="Arial Black, Impact, Helvetica, sans-serif" 
                 font-weight="900" 
                 font-size="${titleFontSize}" 
                 fill="#1a1a2e"
-                letter-spacing="2"
+                letter-spacing="3"
             >${safeTitle}</text>
             
-            <!-- Separator line -->
-            <line x1="${HALF_WIDTH}" y1="${IMAGE_TOP}" x2="${HALF_WIDTH}" y2="${IMAGE_TOP + IMAGE_HEIGHT}" 
-                  stroke="white" stroke-width="6"/>
+            <!-- Linia separatora między połówkami -->
+            <line x1="${HALF_WIDTH}" y1="${TITLE_HEIGHT}" x2="${HALF_WIDTH}" y2="${TITLE_HEIGHT + IMAGE_HEIGHT}" 
+                  stroke="white" stroke-width="8"/>
             
-            <!-- Etykiety -->
-            <rect x="${HALF_WIDTH - 200}" y="${IMAGE_TOP + IMAGE_HEIGHT - 80}" width="180" height="36" rx="18" fill="rgba(0,0,0,0.6)"/>
-            <text x="${HALF_WIDTH - 110}" y="${IMAGE_TOP + IMAGE_HEIGHT - 56}" text-anchor="middle" font-family="Arial" font-size="18" font-weight="bold" fill="white" letter-spacing="3">LINEART</text>
+            <!-- Etykieta LINEART (lewa strona) -->
+            <rect x="${HALF_WIDTH - 220}" y="${TITLE_HEIGHT + IMAGE_HEIGHT - 70}" width="200" height="40" rx="20" fill="rgba(0,0,0,0.7)"/>
+            <text x="${HALF_WIDTH - 120}" y="${TITLE_HEIGHT + IMAGE_HEIGHT - 43}" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="white" letter-spacing="4">LINEART</text>
             
-            <rect x="${HALF_WIDTH + 20}" y="${IMAGE_TOP + IMAGE_HEIGHT - 80}" width="180" height="36" rx="18" fill="rgba(0,0,0,0.6)"/>
-            <text x="${HALF_WIDTH + 110}" y="${IMAGE_TOP + IMAGE_HEIGHT - 56}" text-anchor="middle" font-family="Arial" font-size="18" font-weight="bold" fill="white" letter-spacing="3">COLORED</text>
+            <!-- Etykieta COLORED (prawa strona) -->
+            <rect x="${HALF_WIDTH + 20}" y="${TITLE_HEIGHT + IMAGE_HEIGHT - 70}" width="200" height="40" rx="20" fill="rgba(0,0,0,0.7)"/>
+            <text x="${HALF_WIDTH + 120}" y="${TITLE_HEIGHT + IMAGE_HEIGHT - 43}" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="white" letter-spacing="4">COLORED</text>
             
             <!-- Tło autora -->
-            <rect x="0" y="${IMAGE_TOP + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${COVER_HEIGHT - IMAGE_TOP - IMAGE_HEIGHT}" fill="white"/>
+            <rect x="0" y="${TITLE_HEIGHT + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${AUTHOR_HEIGHT}" fill="white"/>
             
-            <!-- Autor -->
+            <!-- Podpis autora - wycentrowany na dole -->
             <text 
                 x="${COVER_WIDTH / 2}" 
-                y="${IMAGE_TOP + IMAGE_HEIGHT + 150}" 
+                y="${TITLE_HEIGHT + IMAGE_HEIGHT + AUTHOR_HEIGHT / 2 + 10}" 
                 text-anchor="middle" 
-                font-family="'League Spartan', Arial, sans-serif" 
+                dominant-baseline="middle"
+                font-family="Arial, Helvetica, sans-serif" 
                 font-weight="400" 
-                font-size="48" 
-                fill="#666"
-                letter-spacing="4"
+                font-size="52" 
+                fill="#555"
+                letter-spacing="6"
             >${safeAuthor}</text>
         </svg>
     `);
@@ -126,8 +124,8 @@ export async function createBookCover(
     // Złóż wszystko razem
     return await sharp(background)
         .composite([
-            { input: leftHalf, left: 0, top: IMAGE_TOP },
-            { input: rightHalf, left: HALF_WIDTH, top: IMAGE_TOP },
+            { input: leftHalf, left: 0, top: TITLE_HEIGHT },
+            { input: rightHalf, left: HALF_WIDTH, top: TITLE_HEIGHT },
             { input: svgOverlay, left: 0, top: 0 },
         ])
         .png({ quality: 100 })
