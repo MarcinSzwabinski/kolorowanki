@@ -1,21 +1,29 @@
 import sharp from "sharp";
 
 /**
- * Przetwarza obraz wygenerowany przez AI na czysty line-art.
+ * Przetwarza obraz wygenerowany przez AI na czysty line-art o wysokiej rozdzielczości (Upscaling 2K).
+ * Zwiększa kontrast, usuwa szarości, konwertuje na czarno-białe i skaluje do ~2048px.
  */
 export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
+    const metadata = await sharp(inputBuffer).metadata();
+    const targetWidth = 2048; // Standard 2K upscaling
+
+    // Jeśli obraz jest mniejszy niż 2K, powiększamy go z wyostrzaniem
     return await sharp(inputBuffer)
+        .resize(targetWidth, null, {
+            kernel: sharp.kernel.lanczos3, // Wysokiej jakości filtr skalowania
+            withoutEnlargement: false
+        })
         .grayscale()
-        .linear(1.5, -0.2)
+        .linear(1.8, -0.3) // Jeszcze silniejszy kontrast dla 2K
+        .sharpen({ sigma: 1.5, m1: 0.5, m2: 20 }) // Wyostrzenie linii po skalowaniu
         .threshold(180)
-        .png()
+        .png({ quality: 100, compressionLevel: 9 })
         .toBuffer();
 }
 
 /**
  * Tworzy profesjonalną okładkę kolorowanki w stylu Bartka.
- * Czarny pasek z tytułem na górze, obraz "przed i po" na środku,
- * podpis autora na dole. Styl: jak na KDP/Etsy.
  * Wymiar: 2550 x 3300 px (8.5" x 11" @ 300 DPI)
  */
 export async function createBookCover(
@@ -28,26 +36,26 @@ export async function createBookCover(
     const COVER_HEIGHT = 3300;
     const HALF_WIDTH = Math.floor(COVER_WIDTH / 2);
 
-    // Layout: kompaktowy tytuł i podpis, duży obraz
     const TITLE_BANNER_HEIGHT = 320;
     const BOTTOM_BANNER_HEIGHT = 200;
     const IMAGE_HEIGHT = COVER_HEIGHT - TITLE_BANNER_HEIGHT - BOTTOM_BANNER_HEIGHT;
 
-    // Przygotuj lewą połówkę (lineart - ołówkowy szkic, miękki)
+    // Przygotuj lewą połówkę (lineart - skalowany do 1.5K dla okładki)
     const leftHalf = await sharp(lineartBuffer)
         .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "right" })
         .grayscale()
-        .linear(1.3, -0.1) // Łagodniejszy kontrast - efekt ołówka
+        .linear(1.3, -0.1)
+        .sharpen()
         .png()
         .toBuffer();
 
     // Przygotuj prawą połówkę (kolorowa)
     const rightHalf = await sharp(coloredBuffer)
         .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "left" })
+        .sharpen()
         .png()
         .toBuffer();
 
-    // Escape strings for SVG
     const safeTitle = title
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
@@ -59,11 +67,9 @@ export async function createBookCover(
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
 
-    // Dynamiczny rozmiar czcionki tytułu
     const titleLen = safeTitle.length;
     const titleFontSize = titleLen > 40 ? 70 : titleLen > 30 ? 85 : titleLen > 20 ? 105 : 130;
 
-    // Wieloliniowy tytuł jeśli za długi (dziel po spacji)
     const words = safeTitle.split(" ");
     let titleLines: string[] = [];
     if (words.length <= 3) {
@@ -82,7 +88,7 @@ export async function createBookCover(
             x="${COVER_WIDTH / 2}" 
             y="${titleStartY + i * lineHeight}" 
             text-anchor="middle" 
-            font-family="'Arial Black', 'Impact', 'Helvetica Neue', sans-serif" 
+            font-family="'Arial Black', 'Impact', sans-serif" 
             font-weight="900" 
             font-size="${titleFontSize}" 
             fill="white"
@@ -90,31 +96,21 @@ export async function createBookCover(
         >${line}</text>`
     ).join("\n");
 
-    // SVG nakładka – styl Bartka: czarny pasek na górze, elegancki podpis na dole
     const svgOverlay = Buffer.from(`
         <svg width="${COVER_WIDTH}" height="${COVER_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-            <!-- Czarny pasek tytułowy na górze -->
             <rect x="80" y="${(TITLE_BANNER_HEIGHT - totalTitleHeight - 60) / 2}" 
                   width="${COVER_WIDTH - 160}" height="${totalTitleHeight + 60}" 
                   rx="8" fill="black"/>
-            
-            <!-- Tytuł - biały tekst na czarnym tle -->
             ${titleTexts}
-            
-            <!-- Cienka biała linia separatora między połówkami -->
             <line x1="${HALF_WIDTH}" y1="${TITLE_BANNER_HEIGHT}" x2="${HALF_WIDTH}" y2="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" 
                   stroke="white" stroke-width="4"/>
-            
-            <!-- Tło podpisu na dole -->
             <rect x="0" y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${BOTTOM_BANNER_HEIGHT}" fill="#f5f0eb"/>
-            
-            <!-- Podpis autora na dole -->
             <text 
                 x="${COVER_WIDTH / 2}" 
                 y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT / 2 + 12}" 
                 text-anchor="middle" 
                 dominant-baseline="middle"
-                font-family="'Georgia', 'Times New Roman', serif" 
+                font-family="'Georgia', serif" 
                 font-weight="400" 
                 font-style="italic"
                 font-size="44" 
@@ -124,19 +120,17 @@ export async function createBookCover(
         </svg>
     `);
 
-    // Stwórz tło z lekką teksturą papierową (ciepły odcień)
     const background = await sharp({
         create: {
             width: COVER_WIDTH,
             height: COVER_HEIGHT,
             channels: 3,
-            background: { r: 245, g: 240, b: 235 }, // Ciepły papierowy odcień
+            background: { r: 245, g: 240, b: 235 },
         },
     })
         .png()
         .toBuffer();
 
-    // Złóż wszystko razem
     return await sharp(background)
         .composite([
             { input: leftHalf, left: 0, top: TITLE_BANNER_HEIGHT },

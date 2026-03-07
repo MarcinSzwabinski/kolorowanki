@@ -4,7 +4,7 @@ import { processToLineArt } from "@/lib/image-processor";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
-// Nano Banana – modele obrazkowe dostępne w ramach Gemini Ultra
+// Modele obrazkowe
 const IMAGE_MODEL_FALLBACKS = [
     "nano-banana-pro-preview",
     "gemini-2.5-flash-image",
@@ -16,26 +16,24 @@ export async function POST(req: Request) {
     try {
         const { prompt, style } = await req.json();
 
-        const finalPrompt = `Professional coloring book page illustration in PORTRAIT orientation (3:4 aspect ratio, taller than wide).
-STYLE: Clean vector-like line art with varying line weights (thick outlines, thin details).
-COLORS: ONLY pure black lines (#000000) on pure white background (#FFFFFF).
-ABSOLUTELY NO: shading, gradients, grey tones, halftones, crosshatching fills, colors, text, watermarks, signatures.
-COMPOSITION: Single centered illustration filling 80% of the page, with clear distinct areas meant to be colored in. The image MUST be in portrait/vertical orientation matching 8.5x11 inch page format.
-LINES: Smooth, confident, professional-quality outlines. All shapes must be fully closed for easy coloring.
-DETAIL LEVEL: ${style ? style : 'Intricate details with many small areas to color, decorative patterns and textures'}.
-SUBJECT: ${prompt}`;
+        // Struktura promptu zainspirowana OpenArt (Nano Banana 2 / Gemini 3.1 Flash)
+        const finalPrompt = `[Subject]: A professional coloring book illustration of ${prompt}.
+[Action]: The subject is clearly depicted in a centered, well-balanced pose, optimized for a coloring page.
+[Environment]: A clean, simplified background or minimal setting that complements the subject without overcomplicating the scene.
+[Cinematography]: Centered composition, full-body or meaningful close-up view, vertical 8.5x11 framing with consistent margins.
+[Lighting/Style]: ${style ? style : 'Professional coloring book aesthetic'}; high contrast, thick and clean black outlines, absolutely no shading, no grayscale, no gradients, no cross-hatching.
+[Technical]: Vector-style line art, smooth and crisp strokes, pure white background (#FFFFFF), flat 2D illustration, optimized for easy coloring for both children and adults. 3:4 aspect ratio (portrait).`;
 
         let imageBase64: string | null = null;
         let lastError: any = null;
 
         for (const modelName of IMAGE_MODEL_FALLBACKS) {
             try {
-                console.log(`[Image] Próbuję model: ${modelName}`);
+                console.log(`[Image] Próbuje model: ${modelName} z nową strukturą promptu`);
                 const model = genAI.getGenerativeModel({ model: modelName });
                 const result = await model.generateContent(finalPrompt);
                 const response = await result.response;
 
-                // Szukamy danych obrazu w odpowiedzi
                 const parts = response.candidates?.[0]?.content?.parts || [];
                 const imagePart = parts.find((p: any) => p.inlineData);
 
@@ -43,8 +41,6 @@ SUBJECT: ${prompt}`;
                     imageBase64 = imagePart.inlineData.data;
                     console.log(`[Image] Sukces z modelem: ${modelName}`);
                     break;
-                } else {
-                    console.warn(`[Image] Model ${modelName} nie zwrócił obrazu.`);
                 }
             } catch (error: any) {
                 console.warn(`[Image] Model ${modelName} nie zadziałał:`, error.message?.substring(0, 120));
@@ -58,7 +54,7 @@ SUBJECT: ${prompt}`;
 
         const imageBuffer = Buffer.from(imageBase64, "base64");
 
-        // Przetwarzanie na line-art (Sharp)
+        // Przetwarzanie i Upscaling do ~2K (Sharp)
         const processedBuffer = await processToLineArt(imageBuffer);
 
         return new NextResponse(new Uint8Array(processedBuffer), {
@@ -67,16 +63,7 @@ SUBJECT: ${prompt}`;
             },
         });
     } catch (error: any) {
-        console.error("[Image] Błąd końcowy:", error.message);
-
-        let userMessage = "Nie udało się wygenerować obrazu.";
-        if (error.message?.includes("429") || error.message?.includes("RESOURCE_EXHAUSTED")) {
-            userMessage = "Przekroczono limit zapytań API dla obrazów. Poczekaj minutę i spróbuj ponownie.";
-        }
-
-        return NextResponse.json({
-            success: false,
-            error: userMessage
-        }, { status: 500 });
+        console.error("[Image] Błąd:", error.message);
+        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 }
