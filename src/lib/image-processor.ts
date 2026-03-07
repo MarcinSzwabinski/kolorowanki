@@ -20,45 +20,59 @@ export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
 }
 
 /**
- * Rysuje tekst na przezroczystym tle za pomocą Sharp's wbudowanego renderera SVG.
- * Używa Pango (libpango) do renderowania – ten NIE wymaga plików fontów.
- * Na Vercel Linux `sans-serif` jest mapowany na wbudowane fonty Pango/Cairo.
+ * Renderuje tekst na przezroczystym tle za pomocą Sharp's Pango text API.
+ * To NIE jest SVG — używa libvips/Pango bezpośrednio, co ma własną rozpoznawalność fontów.
  */
-async function renderTextImage(
+async function renderText(
     text: string,
     width: number,
     height: number,
     fontSize: number,
     color: string,
-    fontWeight: string = "bold"
+    isBold: boolean = true
 ): Promise<Buffer> {
-    // Sharp pozwala tworzyć obraz z tekstu przy użyciu create + raw SVG
-    // Ale problem jest z fontami. Zamiast tego użyjmy niskiego poziomu:
-    // Tworzymy SVG z minimalnym formatowaniem, używając jedynie inline style.
+    const weight = isBold ? "bold" : "normal";
+    const pangoMarkup = `<span foreground="${color}" font_weight="${weight}" font_size="${Math.round(fontSize * 1024)}">${escapeXml(text)}</span>`;
 
-    const safeText = text
+    try {
+        const textBuffer = await (sharp as any)({
+            text: {
+                text: pangoMarkup,
+                width: width,
+                height: height,
+                align: "centre",
+                rgba: true,
+                font: "sans",
+                dpi: 300,
+            }
+        }).png().toBuffer();
+
+        // Resize to exact target dimensions (Pango may output different size)
+        return await sharp(textBuffer)
+            .resize(width, height, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+            .png()
+            .toBuffer();
+    } catch (err) {
+        console.error("[Cover] Pango text rendering failed, using fallback:", err);
+        // Fallback: return transparent buffer (text won't show but won't crash)
+        return await sharp({
+            create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+        }).png().toBuffer();
+    }
+}
+
+function escapeXml(str: string): string {
+    return str
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-
-    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
-  <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle"
-    style="font-size:${fontSize}px;font-weight:${fontWeight};font-family:sans-serif;fill:${color};letter-spacing:4px"
-  >${safeText}</text>
-</svg>`;
-
-    return await sharp(Buffer.from(svg))
-        .png()
-        .toBuffer();
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
 }
 
 /**
  * Tworzy profesjonalną okładkę kolorowanki.
  * Wymiar: 2550 x 3300 px (8.5" x 11" @ 300 DPI)
- * 
- * Podejście: zamiast nakładki SVG z tekstem, rysujemy tekst jako osobne
- * bufory PNG i composit'ujemy je na końcowy obraz. To omija problem
- * brakujących fontów na Vercel Linux.
  */
 export async function createBookCover(
     lineartBuffer: Buffer,
@@ -95,83 +109,45 @@ export async function createBookCover(
         .extract({ left: HALF_WIDTH, top: 0, width: HALF_WIDTH, height: IMAGE_HEIGHT })
         .toBuffer();
 
-    // --- Przygotuj czarny baner tytułowy ---
+    // --- Czarny baner tytułowy ---
     const titleBanner = await sharp({
-        create: {
-            width: COVER_WIDTH,
-            height: TITLE_BANNER_HEIGHT,
-            channels: 4,
-            background: { r: 0, g: 0, b: 0, alpha: 255 },
-        },
+        create: { width: COVER_WIDTH, height: TITLE_BANNER_HEIGHT, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 255 } },
     }).png().toBuffer();
 
-    // --- Renderuj tytuł ---
+    // --- Renderuj tytuł (Pango) ---
     const safeTitle = removeDiacritics(title).toUpperCase();
-    const titleFontSize = safeTitle.length > 35 ? 80 : safeTitle.length > 25 ? 100 : safeTitle.length > 15 ? 130 : 160;
+    const titleFontSize = safeTitle.length > 35 ? 48 : safeTitle.length > 25 ? 60 : safeTitle.length > 15 ? 80 : 100;
+    const titleText = await renderText(safeTitle, COVER_WIDTH, TITLE_BANNER_HEIGHT, titleFontSize, "white", true);
 
-    const titleTextImage = await renderTextImage(
-        safeTitle,
-        COVER_WIDTH,
-        TITLE_BANNER_HEIGHT,
-        titleFontSize,
-        "white",
-        "900"
-    );
-
-    // --- Przygotuj dolny baner ---
+    // --- Dolny baner ---
     const bottomBanner = await sharp({
-        create: {
-            width: COVER_WIDTH,
-            height: BOTTOM_BANNER_HEIGHT,
-            channels: 4,
-            background: { r: 252, g: 250, b: 248, alpha: 255 },
-        },
+        create: { width: COVER_WIDTH, height: BOTTOM_BANNER_HEIGHT, channels: 4, background: { r: 252, g: 250, b: 248, alpha: 255 } },
     }).png().toBuffer();
 
-    // --- Renderuj podpis autora ---
+    // --- Renderuj podpis autora (Pango) ---
     const safeAuthor = removeDiacritics(author);
-    const authorTextImage = await renderTextImage(
-        safeAuthor,
-        COVER_WIDTH,
-        BOTTOM_BANNER_HEIGHT,
-        48,
-        "#333333",
-        "normal"
-    );
+    const authorText = await renderText(safeAuthor, COVER_WIDTH, BOTTOM_BANNER_HEIGHT, 32, "#333333", false);
 
     // --- Separator (biała linia pionowa) ---
-    const separatorSvg = `<svg width="6" height="${IMAGE_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-  <rect width="6" height="${IMAGE_HEIGHT}" fill="white" opacity="0.85"/>
-</svg>`;
-    const separator = await sharp(Buffer.from(separatorSvg)).png().toBuffer();
+    const separator = await sharp({
+        create: { width: 6, height: IMAGE_HEIGHT, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 220 } },
+    }).png().toBuffer();
 
     // --- Białe tło ---
     const background = await sharp({
-        create: {
-            width: COVER_WIDTH,
-            height: COVER_HEIGHT,
-            channels: 3,
-            background: { r: 255, g: 255, b: 255 },
-        },
+        create: { width: COVER_WIDTH, height: COVER_HEIGHT, channels: 3, background: { r: 255, g: 255, b: 255 } },
     }).png().toBuffer();
 
     // --- Złóż wszystko ---
     return await sharp(background)
         .composite([
-            // Czarny baner na górze
             { input: titleBanner, left: 0, top: 0 },
-            // Tytuł na banerze
-            { input: titleTextImage, left: 0, top: 0 },
-            // Lewa połówka (lineart)
+            { input: titleText, left: 0, top: 0 },
             { input: leftHalf, left: 0, top: TITLE_BANNER_HEIGHT },
-            // Prawa połówka (kolorowa)
             { input: rightHalf, left: HALF_WIDTH, top: TITLE_BANNER_HEIGHT },
-            // Separator
             { input: separator, left: HALF_WIDTH - 3, top: TITLE_BANNER_HEIGHT },
-            // Dolny baner
             { input: bottomBanner, left: 0, top: TITLE_BANNER_HEIGHT + IMAGE_HEIGHT },
-            // Podpis autora
-            { input: authorTextImage, left: 0, top: TITLE_BANNER_HEIGHT + IMAGE_HEIGHT },
+            { input: authorText, left: 0, top: TITLE_BANNER_HEIGHT + IMAGE_HEIGHT },
         ])
         .png({ quality: 100 })
         .toBuffer();
