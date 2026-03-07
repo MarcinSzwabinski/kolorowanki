@@ -366,7 +366,7 @@ export default function Home() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `${formData.title || "kolorowanka"}.pdf`;
+        a.download = `${formData.title || "kolorowanka"} - Bartlomiej Zubkowski.pdf`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -873,8 +873,8 @@ export default function Home() {
                       key={img.conceptId}
                       onClick={() => setSelectedCoverImageId(img.conceptId)}
                       className={`flex-shrink-0 w-16 h-16 rounded-lg border-2 overflow-hidden cursor-pointer transition-all ${selectedCoverImageId === img.conceptId
-                          ? "border-purple-500 ring-2 ring-purple-200 scale-105"
-                          : "border-slate-200 opacity-60 hover:opacity-100"
+                        ? "border-purple-500 ring-2 ring-purple-200 scale-105"
+                        : "border-slate-200 opacity-60 hover:opacity-100"
                         }`}
                     >
                       <img src={img.url} alt="" className="w-full h-full object-cover" />

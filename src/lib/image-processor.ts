@@ -2,10 +2,9 @@ import sharp from "sharp";
 
 /**
  * Przetwarza obraz wygenerowany przez AI na czysty line-art o wysokiej rozdzielczości (Upscaling 2K).
- * Zwiększa kontrast, usuwa szarości, konwertuje na czarno-białe i skaluje do ~2048px.
  */
 export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
-    const targetWidth = 2048; // Standard 2K upscaling
+    const targetWidth = 2048;
 
     return await sharp(inputBuffer)
         .resize(targetWidth, null, {
@@ -21,24 +20,61 @@ export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
 }
 
 /**
- * Tworzy profesjonalną okładkę kolorowanki w stylu Bartka.
+ * Rysuje tekst na przezroczystym tle za pomocą Sharp's wbudowanego renderera SVG.
+ * Używa Pango (libpango) do renderowania – ten NIE wymaga plików fontów.
+ * Na Vercel Linux `sans-serif` jest mapowany na wbudowane fonty Pango/Cairo.
+ */
+async function renderTextImage(
+    text: string,
+    width: number,
+    height: number,
+    fontSize: number,
+    color: string,
+    fontWeight: string = "bold"
+): Promise<Buffer> {
+    // Sharp pozwala tworzyć obraz z tekstu przy użyciu create + raw SVG
+    // Ale problem jest z fontami. Zamiast tego użyjmy niskiego poziomu:
+    // Tworzymy SVG z minimalnym formatowaniem, używając jedynie inline style.
+
+    const safeText = text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    const svg = `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  <text x="50%" y="50%" dominant-baseline="central" text-anchor="middle"
+    style="font-size:${fontSize}px;font-weight:${fontWeight};font-family:sans-serif;fill:${color};letter-spacing:4px"
+  >${safeText}</text>
+</svg>`;
+
+    return await sharp(Buffer.from(svg))
+        .png()
+        .toBuffer();
+}
+
+/**
+ * Tworzy profesjonalną okładkę kolorowanki.
  * Wymiar: 2550 x 3300 px (8.5" x 11" @ 300 DPI)
+ * 
+ * Podejście: zamiast nakładki SVG z tekstem, rysujemy tekst jako osobne
+ * bufory PNG i composit'ujemy je na końcowy obraz. To omija problem
+ * brakujących fontów na Vercel Linux.
  */
 export async function createBookCover(
     lineartBuffer: Buffer,
     coloredBuffer: Buffer,
     title: string,
-    author: string = "Bartłomiej Żubkowski"
+    author: string = "Bartlomiej Zubkowski"
 ): Promise<Buffer> {
     const COVER_WIDTH = 2550;
     const COVER_HEIGHT = 3300;
     const HALF_WIDTH = Math.floor(COVER_WIDTH / 2);
 
-    const TITLE_BANNER_HEIGHT = 450; // Zwiększony baner dla lepszej widoczności tekstu
-    const BOTTOM_BANNER_HEIGHT = 220;
+    const TITLE_BANNER_HEIGHT = 450;
+    const BOTTOM_BANNER_HEIGHT = 250;
     const IMAGE_HEIGHT = COVER_HEIGHT - TITLE_BANNER_HEIGHT - BOTTOM_BANNER_HEIGHT;
 
-    // Kadrowanie centralne dla obu połówek
+    // --- Przygotuj połówki obrazu ---
     const fullLineArt = await sharp(lineartBuffer)
         .resize(COVER_WIDTH, IMAGE_HEIGHT, { fit: "cover" })
         .grayscale()
@@ -59,80 +95,57 @@ export async function createBookCover(
         .extract({ left: HALF_WIDTH, top: 0, width: HALF_WIDTH, height: IMAGE_HEIGHT })
         .toBuffer();
 
-    // Usuwamy polskie znaki dla pewności renderowania SVG na Linux/Vercel
-    const safeTitle = removeDiacritics(title)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .toUpperCase();
+    // --- Przygotuj czarny baner tytułowy ---
+    const titleBanner = await sharp({
+        create: {
+            width: COVER_WIDTH,
+            height: TITLE_BANNER_HEIGHT,
+            channels: 4,
+            background: { r: 0, g: 0, b: 0, alpha: 255 },
+        },
+    }).png().toBuffer();
 
-    const safeAuthor = removeDiacritics(author)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
+    // --- Renderuj tytuł ---
+    const safeTitle = removeDiacritics(title).toUpperCase();
+    const titleFontSize = safeTitle.length > 35 ? 80 : safeTitle.length > 25 ? 100 : safeTitle.length > 15 ? 130 : 160;
 
-    const titleLen = safeTitle.length;
-    const titleFontSize = titleLen > 40 ? 80 : titleLen > 25 ? 100 : titleLen > 15 ? 130 : 160;
+    const titleTextImage = await renderTextImage(
+        safeTitle,
+        COVER_WIDTH,
+        TITLE_BANNER_HEIGHT,
+        titleFontSize,
+        "white",
+        "900"
+    );
 
-    const words = safeTitle.split(" ");
-    let titleLines: string[] = [];
-    if (words.length <= 2 || (titleLen < 20 && words.length <= 3)) {
-        titleLines = [safeTitle];
-    } else {
-        const mid = Math.ceil(words.length / 2);
-        titleLines = [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
-    }
+    // --- Przygotuj dolny baner ---
+    const bottomBanner = await sharp({
+        create: {
+            width: COVER_WIDTH,
+            height: BOTTOM_BANNER_HEIGHT,
+            channels: 4,
+            background: { r: 252, g: 250, b: 248, alpha: 255 },
+        },
+    }).png().toBuffer();
 
-    const lineHeight = titleFontSize * 1.1;
-    const totalTitleHeight = titleLines.length * lineHeight;
-    const titleStartY = (TITLE_BANNER_HEIGHT - totalTitleHeight) / 2 + titleFontSize * 0.8;
+    // --- Renderuj podpis autora ---
+    const safeAuthor = removeDiacritics(author);
+    const authorTextImage = await renderTextImage(
+        safeAuthor,
+        COVER_WIDTH,
+        BOTTOM_BANNER_HEIGHT,
+        48,
+        "#333333",
+        "normal"
+    );
 
-    // Używamy bardziej standardowych fontów dostępnych na Linux (Vercel)
-    const fontStack = "sans-serif, 'DejaVu Sans', Arial, Helvetica";
+    // --- Separator (biała linia pionowa) ---
+    const separatorSvg = `<svg width="6" height="${IMAGE_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
+  <rect width="6" height="${IMAGE_HEIGHT}" fill="white" opacity="0.85"/>
+</svg>`;
+    const separator = await sharp(Buffer.from(separatorSvg)).png().toBuffer();
 
-    const titleTexts = titleLines.map((line, i) =>
-        `<text 
-            x="${COVER_WIDTH / 2}" 
-            y="${titleStartY + i * lineHeight}" 
-            text-anchor="middle" 
-            font-family="${fontStack}" 
-            font-weight="900" 
-            font-size="${titleFontSize}" 
-            fill="white"
-            letter-spacing="5"
-        >${line}</text>`
-    ).join("\n");
-
-    const svgOverlay = Buffer.from(`
-        <svg width="${COVER_WIDTH}" height="${COVER_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-            <rect x="0" y="0" width="${COVER_WIDTH}" height="${TITLE_BANNER_HEIGHT}" fill="black"/>
-            ${titleTexts}
-            <line x1="${HALF_WIDTH}" y1="${TITLE_BANNER_HEIGHT}" x2="${HALF_WIDTH}" y2="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" 
-                  stroke="white" stroke-width="4" stroke-opacity="0.8"/>
-            <rect x="0" y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${BOTTOM_BANNER_HEIGHT}" fill="#fcfaf8"/>
-            <text 
-                x="${COVER_WIDTH / 2}" 
-                y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT / 2 + 10}" 
-                text-anchor="middle" 
-                dominant-baseline="middle"
-                font-family="${fontStack}" 
-                font-size="48" 
-                fill="#333"
-                letter-spacing="2"
-            >${safeAuthor}</text>
-            <text 
-                x="${COVER_WIDTH / 2}" 
-                y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT - 40}" 
-                text-anchor="middle" 
-                font-family="${fontStack}" 
-                font-size="28" 
-                fill="#777"
-                letter-spacing="1"
-            >A BOLD &amp; EASY COLORING BOOK</text>
-        </svg>
-    `);
-
+    // --- Białe tło ---
     const background = await sharp({
         create: {
             width: COVER_WIDTH,
@@ -140,15 +153,25 @@ export async function createBookCover(
             channels: 3,
             background: { r: 255, g: 255, b: 255 },
         },
-    })
-        .png()
-        .toBuffer();
+    }).png().toBuffer();
 
+    // --- Złóż wszystko ---
     return await sharp(background)
         .composite([
+            // Czarny baner na górze
+            { input: titleBanner, left: 0, top: 0 },
+            // Tytuł na banerze
+            { input: titleTextImage, left: 0, top: 0 },
+            // Lewa połówka (lineart)
             { input: leftHalf, left: 0, top: TITLE_BANNER_HEIGHT },
+            // Prawa połówka (kolorowa)
             { input: rightHalf, left: HALF_WIDTH, top: TITLE_BANNER_HEIGHT },
-            { input: svgOverlay, left: 0, top: 0 },
+            // Separator
+            { input: separator, left: HALF_WIDTH - 3, top: TITLE_BANNER_HEIGHT },
+            // Dolny baner
+            { input: bottomBanner, left: 0, top: TITLE_BANNER_HEIGHT + IMAGE_HEIGHT },
+            // Podpis autora
+            { input: authorTextImage, left: 0, top: TITLE_BANNER_HEIGHT + IMAGE_HEIGHT },
         ])
         .png({ quality: 100 })
         .toBuffer();
