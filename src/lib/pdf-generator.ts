@@ -18,6 +18,7 @@ export async function generateColoringBookPDF(
     const PAGE_HEIGHT = 810; // 11.25 cali
     const SAFE_MARGIN = 27; // ~0.375 cala
 
+    // Usuwamy polskie znaki dla StandardFonts (WinAnsi nie obsługuje ł, ń itp.)
     const safeTitle = removeDiacritics(title);
 
     // 1. OKŁADKA
@@ -39,7 +40,7 @@ export async function generateColoringBookPDF(
         font: fontBold,
         color: rgb(0.1, 0.1, 0.1),
     });
-    thanksPage.drawText("Coloring book created by Bartek Zubkowski", {
+    thanksPage.drawText("Coloring book created by Bartlomiej Zubkowski", {
         x: SAFE_MARGIN + 20,
         y: PAGE_HEIGHT - 160,
         size: 14,
@@ -77,9 +78,9 @@ export async function generateColoringBookPDF(
     });
     currentY -= 60;
 
-    const mainText = `My name is Bartłomiej Żubkowski, I come from Poland, and creating coloring books is my absolute passion. I am honored and deeply grateful that you decided to purchase my book. I poured my heart into it, and I truly hope that coloring these pages brings you as much joy as creating them brought me!`;
+    // Tekst podziękowania (bez polskich znaków dla bezpieczeństwa biblioteki pdf-lib)
+    const mainText = `My name is Bartlomiej Zubkowski, I come from Poland, and creating coloring books is my absolute passion. I am honored and deeply grateful that you decided to purchase my book. I poured my heart into it, and I truly hope that coloring these pages brings you as much joy as creating them brought me!`;
 
-    // Proste zawijanie tekstu dla PDF (pdf-lib nie robi tego automatycznie)
     const wrappedMain = wrapText(mainText, 50);
     for (const line of wrappedMain) {
         lastPage.drawText(line, { x: textX, y: currentY, size: 12, font: font });
@@ -95,7 +96,7 @@ export async function generateColoringBookPDF(
     });
     currentY -= 30;
 
-    const subText = `If you have a specific theme, a dream style, or a vision you'd love to see in my next coloring book – please let me know! I would love to hear your ideas.`;
+    const subText = `If you have a specific theme, a dream style, or a vision you'd love to see in my next coloring book - please let me know! I would love to hear your ideas.`;
     const wrappedSub = wrapText(subText, 55);
     for (const line of wrappedSub) {
         lastPage.drawText(line, { x: textX, y: currentY, size: 11, font: font });
@@ -120,7 +121,7 @@ export async function generateColoringBookPDF(
     });
     currentY -= 30;
 
-    lastPage.drawText("Bartłomiej Żubkowski", {
+    lastPage.drawText("Bartlomiej Zubkowski", {
         x: textX,
         y: currentY,
         size: 14,
