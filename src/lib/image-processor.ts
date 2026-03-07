@@ -5,18 +5,16 @@ import sharp from "sharp";
  * Zwiększa kontrast, usuwa szarości, konwertuje na czarno-białe i skaluje do ~2048px.
  */
 export async function processToLineArt(inputBuffer: Buffer): Promise<Buffer> {
-    const metadata = await sharp(inputBuffer).metadata();
     const targetWidth = 2048; // Standard 2K upscaling
 
-    // Jeśli obraz jest mniejszy niż 2K, powiększamy go z wyostrzaniem
     return await sharp(inputBuffer)
         .resize(targetWidth, null, {
-            kernel: sharp.kernel.lanczos3, // Wysokiej jakości filtr skalowania
+            kernel: sharp.kernel.lanczos3,
             withoutEnlargement: false
         })
         .grayscale()
-        .linear(1.8, -0.3) // Jeszcze silniejszy kontrast dla 2K
-        .sharpen({ sigma: 1.5, m1: 0.5, m2: 20 }) // Wyostrzenie linii po skalowaniu
+        .linear(1.8, -0.3)
+        .sharpen({ sigma: 1.5, m1: 0.5, m2: 20 })
         .threshold(180)
         .png({ quality: 100, compressionLevel: 9 })
         .toBuffer();
@@ -36,24 +34,32 @@ export async function createBookCover(
     const COVER_HEIGHT = 3300;
     const HALF_WIDTH = Math.floor(COVER_WIDTH / 2);
 
-    const TITLE_BANNER_HEIGHT = 320;
-    const BOTTOM_BANNER_HEIGHT = 200;
+    const TITLE_BANNER_HEIGHT = 350; // Nieco większy baner dla League Spartan style
+    const BOTTOM_BANNER_HEIGHT = 220;
     const IMAGE_HEIGHT = COVER_HEIGHT - TITLE_BANNER_HEIGHT - BOTTOM_BANNER_HEIGHT;
 
-    // Przygotuj lewą połówkę (lineart - skalowany do 1.5K dla okładki)
-    const leftHalf = await sharp(lineartBuffer)
-        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "right" })
+    // Kadrowanie centralne dla obu połówek, aby idealnie pasowały
+    // Najpierw przygotowujemy pełny obraz w docelowym rozmiarze kadru
+    const fullLineArt = await sharp(lineartBuffer)
+        .resize(COVER_WIDTH, IMAGE_HEIGHT, { fit: "cover" })
         .grayscale()
-        .linear(1.3, -0.1)
-        .sharpen()
+        .linear(1.3, -0.1) // Miękki lineart dla okładki
         .png()
         .toBuffer();
 
-    // Przygotuj prawą połówkę (kolorowa)
-    const rightHalf = await sharp(coloredBuffer)
-        .resize(HALF_WIDTH, IMAGE_HEIGHT, { fit: "cover", position: "left" })
-        .sharpen()
+    const fullColored = await sharp(coloredBuffer)
+        .resize(COVER_WIDTH, IMAGE_HEIGHT, { fit: "cover" })
         .png()
+        .toBuffer();
+
+    // Wycinamy lewą połowę z lineartu
+    const leftHalf = await sharp(fullLineArt)
+        .extract({ left: 0, top: 0, width: HALF_WIDTH, height: IMAGE_HEIGHT })
+        .toBuffer();
+
+    // Wycinamy prawą połowę z kolorowego
+    const rightHalf = await sharp(fullColored)
+        .extract({ left: HALF_WIDTH, top: 0, width: HALF_WIDTH, height: IMAGE_HEIGHT })
         .toBuffer();
 
     const safeTitle = title
@@ -68,18 +74,19 @@ export async function createBookCover(
         .replace(/>/g, "&gt;");
 
     const titleLen = safeTitle.length;
-    const titleFontSize = titleLen > 40 ? 70 : titleLen > 30 ? 85 : titleLen > 20 ? 105 : 130;
+    // Agresywniejsze rozmiary czcionek dla stylu League Spartan Black
+    const titleFontSize = titleLen > 40 ? 80 : titleLen > 25 ? 100 : titleLen > 15 ? 130 : 160;
 
     const words = safeTitle.split(" ");
     let titleLines: string[] = [];
-    if (words.length <= 3) {
+    if (words.length <= 2 || (titleLen < 20 && words.length <= 3)) {
         titleLines = [safeTitle];
     } else {
         const mid = Math.ceil(words.length / 2);
         titleLines = [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
     }
 
-    const lineHeight = titleFontSize * 1.2;
+    const lineHeight = titleFontSize * 1.1;
     const totalTitleHeight = titleLines.length * lineHeight;
     const titleStartY = (TITLE_BANNER_HEIGHT - totalTitleHeight) / 2 + titleFontSize * 0.8;
 
@@ -92,31 +99,47 @@ export async function createBookCover(
             font-weight="900" 
             font-size="${titleFontSize}" 
             fill="white"
-            letter-spacing="4"
+            letter-spacing="5"
         >${line}</text>`
     ).join("\n");
 
     const svgOverlay = Buffer.from(`
         <svg width="${COVER_WIDTH}" height="${COVER_HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-            <rect x="80" y="${(TITLE_BANNER_HEIGHT - totalTitleHeight - 60) / 2}" 
-                  width="${COVER_WIDTH - 160}" height="${totalTitleHeight + 60}" 
-                  rx="8" fill="black"/>
+            <!-- Pasek tytułowy (czarny prostokąt z teksturą - symulowany przez lekką opacity lub grad) -->
+            <rect x="0" y="0" width="${COVER_WIDTH}" height="${TITLE_BANNER_HEIGHT}" fill="black"/>
+            
+            <!-- Tytuł -->
             ${titleTexts}
+            
+            <!-- Linia podziału -->
             <line x1="${HALF_WIDTH}" y1="${TITLE_BANNER_HEIGHT}" x2="${HALF_WIDTH}" y2="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" 
-                  stroke="white" stroke-width="4"/>
-            <rect x="0" y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${BOTTOM_BANNER_HEIGHT}" fill="#f5f0eb"/>
+                  stroke="white" stroke-width="4" stroke-opacity="0.8"/>
+            
+            <!-- Stopka - biała/kremowa strona papieru -->
+            <rect x="0" y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT}" width="${COVER_WIDTH}" height="${BOTTOM_BANNER_HEIGHT}" fill="#fcfaf8"/>
+            
+            <!-- Podpis Bartłomiej Żubkowski -->
             <text 
                 x="${COVER_WIDTH / 2}" 
-                y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT / 2 + 12}" 
+                y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT / 2 + 10}" 
                 text-anchor="middle" 
                 dominant-baseline="middle"
-                font-family="'Georgia', serif" 
-                font-weight="400" 
-                font-style="italic"
-                font-size="44" 
-                fill="#444"
-                letter-spacing="3"
+                font-family="Georgia, 'Times New Roman', serif" 
+                font-size="48" 
+                fill="#333"
+                letter-spacing="2"
             >${safeAuthor}</text>
+            
+            <!-- Subtitle/Bottom line style z wzoru Bartka -->
+            <text 
+                x="${COVER_WIDTH / 2}" 
+                y="${TITLE_BANNER_HEIGHT + IMAGE_HEIGHT + BOTTOM_BANNER_HEIGHT - 40}" 
+                text-anchor="middle" 
+                font-family="Arial, sans-serif" 
+                font-size="28" 
+                fill="#777"
+                letter-spacing="1"
+            >A BOLD &amp; EASY COLORING BOOK</text>
         </svg>
     `);
 
@@ -125,7 +148,7 @@ export async function createBookCover(
             width: COVER_WIDTH,
             height: COVER_HEIGHT,
             channels: 3,
-            background: { r: 245, g: 240, b: 235 },
+            background: { r: 255, g: 255, b: 255 },
         },
     })
         .png()

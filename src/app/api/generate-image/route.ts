@@ -17,19 +17,20 @@ export async function POST(req: Request) {
         const { prompt, style } = await req.json();
 
         // Struktura promptu zainspirowana OpenArt (Nano Banana 2 / Gemini 3.1 Flash)
+        // Zaktualizowano o rygorystyczne wytyczne dot. braku czarnych wypełnień i cieni
         const finalPrompt = `[Subject]: A professional coloring book illustration of ${prompt}.
 [Action]: The subject is clearly depicted in a centered, well-balanced pose, optimized for a coloring page.
 [Environment]: A clean, simplified background or minimal setting that complements the subject without overcomplicating the scene.
 [Cinematography]: Centered composition, full-body or meaningful close-up view, vertical 8.5x11 framing with consistent margins.
-[Lighting/Style]: ${style ? style : 'Professional coloring book aesthetic'}; high contrast, thick and clean black outlines, absolutely no shading, no grayscale, no gradients, no cross-hatching.
-[Technical]: Vector-style line art, smooth and crisp strokes, pure white background (#FFFFFF), flat 2D illustration, optimized for easy coloring for both children and adults. 3:4 aspect ratio (portrait).`;
+[Lighting/Style]: ${style ? style : 'Professional coloring book aesthetic'}; high contrast, thick and clean black outlines, ABSOLUTELY NO solid black filled areas, NO shading, NO grayscale, NO gradients, NO cross-hatching, NO shadows.
+[Technical]: Vector-style line art, smooth and crisp strokes, pure white background (#FFFFFF) ONLY. All internal areas must be empty (pure white) and ready for coloring. Flat 2D illustration. 3:4 aspect ratio (portrait).`;
 
         let imageBase64: string | null = null;
         let lastError: any = null;
 
         for (const modelName of IMAGE_MODEL_FALLBACKS) {
             try {
-                console.log(`[Image] Próbuje model: ${modelName} z nową strukturą promptu`);
+                console.log(`[Image] Próbuje model: ${modelName} z nową strukturą promptu (no-black-fills)`);
                 const model = genAI.getGenerativeModel({ model: modelName });
                 const result = await model.generateContent(finalPrompt);
                 const response = await result.response;

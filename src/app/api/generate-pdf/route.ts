@@ -4,8 +4,6 @@ import { generateColoringBookPDF } from "@/lib/pdf-generator";
 export async function POST(req: Request) {
     try {
         const { images, title } = await req.json();
-        // images: array of base64-encoded PNG strings
-        // title: string
 
         if (!images || images.length === 0) {
             return NextResponse.json(
@@ -18,12 +16,12 @@ export async function POST(req: Request) {
 
         // Konwertuj base64 na Buffer
         const imageBuffers: Buffer[] = images.map((img: string) => {
-            // Usuń prefix data:image/png;base64, jeśli istnieje
             const base64Data = img.replace(/^data:image\/\w+;base64,/, "");
             return Buffer.from(base64Data, "base64");
         });
 
-        // Użyj pierwszego obrazu jako okładki
+        // Użyj pierwszego obrazu jako bazy do okładki (użytkownik i tak wybiera okładkę w kroku 4)
+        // W przyszłości można to spiąć lepiej, ale na razie ten endpoint dostaje listy gotowych stron.
         const cover = imageBuffers[0];
         const pages = imageBuffers;
 
@@ -31,10 +29,13 @@ export async function POST(req: Request) {
 
         console.log(`[PDF] Gotowe! Rozmiar PDF: ${(pdfBuffer.length / 1024 / 1024).toFixed(2)} MB`);
 
+        // Nowe nazewnictwo: [Tytuł] - Bartłomiej Żubkowski.pdf
+        const fileName = `${title || "kolorowanka"} - Bartlomiej Zubkowski.pdf`;
+
         return new NextResponse(new Uint8Array(pdfBuffer), {
             headers: {
                 "Content-Type": "application/pdf",
-                "Content-Disposition": `attachment; filename="${encodeURIComponent(title || "kolorowanka")}.pdf"`,
+                "Content-Disposition": `attachment; filename="${encodeURIComponent(fileName)}"`,
             },
         });
     } catch (error: any) {

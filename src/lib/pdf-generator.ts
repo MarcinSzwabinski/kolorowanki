@@ -12,20 +12,15 @@ export async function generateColoringBookPDF(
     const pdfDoc = await PDFDocument.create();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
 
-    // Rozmiar strony ze spadem (Bleed): 8.625 x 11.25 cali
-    // 8.625 * 72 = 621 pt
-    // 11.25 * 72 = 810 pt
-    const PAGE_WIDTH = 621;
-    const PAGE_HEIGHT = 810;
-
-    // Bezpieczny obszar (Safe zone) dla 8.5x11:
-    // Marginesy: 0.375 cala (wewnętrzny) i 0.25 (zewnętrzne)
+    const PAGE_WIDTH = 621; // 8.625 cali
+    const PAGE_HEIGHT = 810; // 11.25 cali
     const SAFE_MARGIN = 27; // ~0.375 cala
 
     const safeTitle = removeDiacritics(title);
 
-    // 1. OKŁADKA (jeśli dołączona w PDF, choć KDP woli osobny plik okładki)
+    // 1. OKŁADKA
     const coverImage = await embedImage(pdfDoc, cover);
     const coverPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     coverPage.drawImage(coverImage, {
@@ -44,7 +39,7 @@ export async function generateColoringBookPDF(
         font: fontBold,
         color: rgb(0.1, 0.1, 0.1),
     });
-    thanksPage.drawText("Kolorowanka stworzona przez ColoringBook.ai", {
+    thanksPage.drawText("Coloring book created by Bartek Zubkowski", {
         x: SAFE_MARGIN + 20,
         y: PAGE_HEIGHT - 160,
         size: 14,
@@ -52,22 +47,11 @@ export async function generateColoringBookPDF(
         color: rgb(0.3, 0.3, 0.3),
     });
 
-    thanksPage.drawText("Bartlomiej Zubkowski", {
-        x: PAGE_WIDTH / 2 - 60,
-        y: 100,
-        size: 12,
-        font: font,
-        color: rgb(0.5, 0.5, 0.5),
-    });
-
-    // 3. STRONY KOLOROWANEK
+    // 3. STRONY KOLOROWANEK (z pustymi stronami)
     for (const imgBuffer of images) {
         const img = await embedImage(pdfDoc, imgBuffer);
         const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
 
-        // Rysowanie obrazu wypełniającego stronę z lekkim marginesem bezpieczeństwa
-        // Amazon KDP wymaga aby istotne elementy były min. 0.375" od krawędzi (bez bleed)
-        // My używamy bleed, więc obraz może dotykać krawędzi, ale bezpiecznie zostawiamy margines linii.
         page.drawImage(img, {
             x: SAFE_MARGIN,
             y: SAFE_MARGIN,
@@ -75,9 +59,73 @@ export async function generateColoringBookPDF(
             height: PAGE_HEIGHT - (SAFE_MARGIN * 2),
         });
 
-        // Pusta strona po każdym rysunku (KDP "Left-Hand Pages")
+        // Pusta strona "lewa"
         pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     }
+
+    // 4. STRONA Z PODZIĘKOWANIAMI (Na samym końcu)
+    const lastPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+
+    const textX = SAFE_MARGIN + 40;
+    let currentY = PAGE_HEIGHT - 100;
+
+    lastPage.drawText("Thank you for being here!", {
+        x: textX,
+        y: currentY,
+        size: 24,
+        font: fontBold,
+    });
+    currentY -= 60;
+
+    const mainText = `My name is Bartłomiej Żubkowski, I come from Poland, and creating coloring books is my absolute passion. I am honored and deeply grateful that you decided to purchase my book. I poured my heart into it, and I truly hope that coloring these pages brings you as much joy as creating them brought me!`;
+
+    // Proste zawijanie tekstu dla PDF (pdf-lib nie robi tego automatycznie)
+    const wrappedMain = wrapText(mainText, 50);
+    for (const line of wrappedMain) {
+        lastPage.drawText(line, { x: textX, y: currentY, size: 12, font: font });
+        currentY -= 18;
+    }
+    currentY -= 40;
+
+    lastPage.drawText("Do you have an idea for the next coloring book?", {
+        x: textX,
+        y: currentY,
+        size: 16,
+        font: fontBold,
+    });
+    currentY -= 30;
+
+    const subText = `If you have a specific theme, a dream style, or a vision you'd love to see in my next coloring book – please let me know! I would love to hear your ideas.`;
+    const wrappedSub = wrapText(subText, 55);
+    for (const line of wrappedSub) {
+        lastPage.drawText(line, { x: textX, y: currentY, size: 11, font: font });
+        currentY -= 16;
+    }
+    currentY -= 40;
+
+    lastPage.drawText("Write to me at: bartlomiej.zubkowski@gmail.com", {
+        x: textX,
+        y: currentY,
+        size: 12,
+        font: fontBold,
+        color: rgb(0.1, 0.4, 0.7),
+    });
+    currentY -= 40;
+
+    lastPage.drawText("Thank you once again, and happy coloring!", {
+        x: textX,
+        y: currentY,
+        size: 12,
+        font: fontItalic,
+    });
+    currentY -= 30;
+
+    lastPage.drawText("Bartłomiej Żubkowski", {
+        x: textX,
+        y: currentY,
+        size: 14,
+        font: fontBold,
+    });
 
     const pdfBytes = await pdfDoc.save();
     return Buffer.from(pdfBytes);
@@ -99,4 +147,21 @@ function removeDiacritics(str: string): string {
         'Ó': 'O', 'Ś': 'S', 'Ź': 'Z', 'Ż': 'Z',
     };
     return str.replace(/[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/g, (char) => map[char] || char);
+}
+
+function wrapText(text: string, maxChars: number): string[] {
+    const words = text.split(' ');
+    const lines = [];
+    let currentLine = '';
+
+    for (const word of words) {
+        if ((currentLine + word).length > maxChars) {
+            lines.push(currentLine.trim());
+            currentLine = word + ' ';
+        } else {
+            currentLine += word + ' ';
+        }
+    }
+    lines.push(currentLine.trim());
+    return lines;
 }
