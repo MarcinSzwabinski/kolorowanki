@@ -3,11 +3,11 @@ import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 /**
  * Generuje finalny dokument PDF kolorowanki zoptymalizowany pod Amazon KDP.
  * Format: 8.5 x 11 cali ze spadem (8.625 x 11.25 cali).
- * Struktura: Okładka → Strony kolorowanek (z pustymi) → Strona podziękowań
+ * Struktura: Strony kolorowanek (z pustymi) → Strona podziękowań
+ * Okładka jest generowana i pobierana osobno.
  */
 export async function generateColoringBookPDF(
     images: Buffer[],
-    cover: Buffer,
     title: string
 ): Promise<Buffer> {
     const pdfDoc = await PDFDocument.create();
@@ -18,16 +18,6 @@ export async function generateColoringBookPDF(
     const PAGE_WIDTH = 621; // 8.625 cali
     const PAGE_HEIGHT = 810; // 11.25 cali
     const SAFE_MARGIN = 27; // ~0.375 cala
-
-    // 1. OKŁADKA (pierwsza strona)
-    const coverImage = await embedImage(pdfDoc, cover);
-    const coverPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-    coverPage.drawImage(coverImage, {
-        x: 0,
-        y: 0,
-        width: PAGE_WIDTH,
-        height: PAGE_HEIGHT,
-    });
 
     // 2. STRONY KOLOROWANEK (z pustymi stronami między nimi)
     for (const imgBuffer of images) {

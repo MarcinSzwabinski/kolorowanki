@@ -20,12 +20,9 @@ export async function POST(req: Request) {
             return Buffer.from(base64Data, "base64");
         });
 
-        // Użyj pierwszego obrazu jako bazy do okładki (użytkownik i tak wybiera okładkę w kroku 4)
-        // W przyszłości można to spiąć lepiej, ale na razie ten endpoint dostaje listy gotowych stron.
-        const cover = imageBuffers[0];
-        const pages = imageBuffers;
-
-        const pdfBuffer = await generateColoringBookPDF(pages, cover, title);
+        // Okładka jest generowana osobno (Krok 4 - okładka "przed i po").
+        // PDF zawiera tylko strony kolorowanek (bez duplikowania okładki).
+        const pdfBuffer = await generateColoringBookPDF(imageBuffers, title);
 
         console.log(`[PDF] Gotowe! Rozmiar PDF: ${(pdfBuffer.length / 1024 / 1024).toFixed(2)} MB`);
 
