@@ -4,7 +4,6 @@ import { createBookCover } from "@/lib/image-processor";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
-// Modele do generowania kolorowej wersji
 const IMAGE_MODEL_FALLBACKS = [
     "nano-banana-pro-preview",
     "gemini-2.5-flash-preview-native-audio-dialog",
@@ -60,7 +59,7 @@ Use a style that mimics traditional colored pencils:
 
 export async function POST(req: Request) {
     try {
-        const { imageBase64, title, author } = await req.json();
+        const { imageBase64, title } = await req.json();
 
         if (!imageBase64 || !title) {
             return NextResponse.json({ error: "Brak obrazu lub tytułu" }, { status: 400 });
@@ -68,7 +67,6 @@ export async function POST(req: Request) {
 
         console.log(`[Cover] Generuję okładkę dla: "${title}"`);
 
-        // Wyciągnij surowy base64 (bez data:image/... prefix)
         const cleanBase64 = imageBase64.replace(/^data:image\/\w+;base64,/, "");
         const lineartBuffer = Buffer.from(cleanBase64, "base64");
 
@@ -78,7 +76,6 @@ export async function POST(req: Request) {
             coloredBuffer = await generateColoredVersion(cleanBase64);
         } catch (colorError: any) {
             console.warn("[Cover] Nie udało się pokolorować AI, używam oryginału z kolorowym tint:", colorError.message);
-            // Fallback: użyj samego linearta z lekkim kolorem
             const sharp = (await import("sharp")).default;
             coloredBuffer = await sharp(lineartBuffer)
                 .tint({ r: 180, g: 130, b: 200 })
@@ -86,20 +83,14 @@ export async function POST(req: Request) {
                 .toBuffer();
         }
 
-        // Stwórz okładkę
-        const coverBuffer = await createBookCover(
-            lineartBuffer,
-            coloredBuffer,
-            title,
-            author || "Bartłomiej Żubkowski"
-        );
+        // Stwórz okładkę (bez tekstu — tekst dodawany po stronie klienta)
+        const coverBuffer = await createBookCover(lineartBuffer, coloredBuffer);
 
         console.log(`[Cover] Gotowe! Rozmiar: ${(coverBuffer.length / 1024 / 1024).toFixed(2)} MB`);
 
         return new Response(new Uint8Array(coverBuffer), {
             headers: {
                 "Content-Type": "image/png",
-                "Content-Disposition": `attachment; filename="okladka-${encodeURIComponent(title)}.png"`,
             },
         });
     } catch (error: any) {

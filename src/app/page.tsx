@@ -255,6 +255,65 @@ export default function Home() {
     setStep(4);
   };
 
+  // Dodaje tytuł i podpis autora na okładkę za pomocą Canvas API (przeglądarka ma fonty)
+  const addTextOverlay = (imageUrl: string, title: string, author: string): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas not supported"));
+
+        const W = canvas.width;
+        const H = canvas.height;
+        const BANNER_H = Math.round(H * 0.14); // ~14% na baner tytułowy
+        const BOTTOM_H = Math.round(H * 0.07); // ~7% na podpis
+
+        // Rysuj obraz przesunięty w dół o wysokość banera
+        ctx.drawImage(img, 0, BANNER_H, W, H - BANNER_H - BOTTOM_H, 0, BANNER_H, W, H - BANNER_H - BOTTOM_H);
+
+        // Czarny baner na górze
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, W, BANNER_H);
+
+        // Tytuł — biały, bold, wycentrowany
+        const safeTitle = title.toUpperCase();
+        let fontSize = Math.round(W * 0.055);
+        ctx.font = `900 ${fontSize}px Arial, Helvetica, sans-serif`;
+        // Zmniejsz czcionkę jeśli tekst nie mieści się
+        while (ctx.measureText(safeTitle).width > W * 0.85 && fontSize > 30) {
+          fontSize -= 4;
+          ctx.font = `900 ${fontSize}px Arial, Helvetica, sans-serif`;
+        }
+        ctx.fillStyle = "white";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.letterSpacing = "4px";
+        ctx.fillText(safeTitle, W / 2, BANNER_H / 2);
+
+        // Dolny baner — kremowy
+        ctx.fillStyle = "#fcfaf8";
+        ctx.fillRect(0, H - BOTTOM_H, W, BOTTOM_H);
+
+        // Podpis autora
+        const authorFontSize = Math.round(W * 0.018);
+        ctx.font = `400 ${authorFontSize}px Georgia, "Times New Roman", serif`;
+        ctx.fillStyle = "#333";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.letterSpacing = "2px";
+        ctx.fillText(author, W / 2, H - BOTTOM_H / 2);
+
+        resolve(canvas.toDataURL("image/png"));
+      };
+      img.onerror = () => reject(new Error("Nie udało się załadować obrazu"));
+      img.src = imageUrl;
+    });
+  };
+
   // Generowanie okładki
   const handleGenerateCover = async () => {
     if (!selectedCoverImageId) return;
@@ -282,21 +341,24 @@ export default function Home() {
         body: JSON.stringify({
           imageBase64: base64,
           title: formData.title,
-          author: "Bart\u0142omiej \u017bubkowski",
         }),
       });
 
       if (res.ok) {
         const coverBlob = await res.blob();
-        const url = URL.createObjectURL(coverBlob);
-        setCoverImageUrl(url);
+        const rawUrl = URL.createObjectURL(coverBlob);
+
+        // Dodaj tekst po stronie klienta (Canvas API)
+        const finalUrl = await addTextOverlay(rawUrl, formData.title, "Bartłomiej Żubkowski");
+        URL.revokeObjectURL(rawUrl);
+        setCoverImageUrl(finalUrl);
       } else {
         const errData = await res.json().catch(() => ({}));
-        setCoverError(errData.error || "Nie uda\u0142o si\u0119 wygenerowa\u0107 ok\u0142adki.");
+        setCoverError(errData.error || "Nie udało się wygenerować okładki.");
       }
     } catch (err: any) {
-      console.error("B\u0142\u0105d ok\u0142adki:", err);
-      setCoverError(err.message || "Wyst\u0105pi\u0142 b\u0142\u0105d.");
+      console.error("Błąd okładki:", err);
+      setCoverError(err.message || "Wystąpił błąd.");
     } finally {
       setIsGeneratingCover(false);
     }
