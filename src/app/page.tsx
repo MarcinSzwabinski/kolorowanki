@@ -92,8 +92,13 @@ export default function Home() {
   const [isGeneratingSocial, setIsGeneratingSocial] = useState(false);
   const [socialError, setSocialError] = useState<string | null>(null);
 
-  // Stan ZIP (Krok 9)
+  // Stan ZIP (Krok 8)
   const [isGeneratingZip, setIsGeneratingZip] = useState(false);
+
+  // Stan A+ Content (Krok 9)
+  const [heroBannerUrl, setHeroBannerUrl] = useState<string | null>(null);
+  const [interiorBannerUrl, setInteriorBannerUrl] = useState<string | null>(null);
+  const [isGeneratingBanners, setIsGeneratingBanners] = useState(false);
 
   // Kopiowanie do schowka
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -661,6 +666,219 @@ export default function Home() {
     </button>
   );
 
+  // ===== KROK 9: A+ CONTENT BANNERS =====
+  const generateBanners = async () => {
+    setIsGeneratingBanners(true);
+    try {
+      // Banner 1: Hero (970x600)
+      const heroCanvas = document.createElement("canvas");
+      heroCanvas.width = 970;
+      heroCanvas.height = 600;
+      const hCtx = heroCanvas.getContext("2d")!;
+
+      // Ciemne tło z gradientem
+      const grad = hCtx.createLinearGradient(0, 0, 970, 600);
+      grad.addColorStop(0, "#1a1a2e");
+      grad.addColorStop(1, "#16213e");
+      hCtx.fillStyle = grad;
+      hCtx.fillRect(0, 0, 970, 600);
+
+      // Dekoracyjne elementy
+      hCtx.fillStyle = "rgba(139, 92, 246, 0.08)";
+      hCtx.beginPath();
+      hCtx.arc(150, 500, 300, 0, Math.PI * 2);
+      hCtx.fill();
+      hCtx.beginPath();
+      hCtx.arc(850, 100, 200, 0, Math.PI * 2);
+      hCtx.fill();
+
+      // Okładka po lewej (z cieniem)
+      if (coverImageUrl) {
+        const coverImg = await loadImage(coverImageUrl);
+        const cw = 280;
+        const ch = 360;
+        const cx = 60;
+        const cy = (600 - ch) / 2;
+        // Drop shadow
+        hCtx.shadowColor = "rgba(0,0,0,0.5)";
+        hCtx.shadowBlur = 30;
+        hCtx.shadowOffsetX = 10;
+        hCtx.shadowOffsetY = 10;
+        hCtx.drawImage(coverImg, cx, cy, cw, ch);
+        hCtx.shadowColor = "transparent";
+        // Biała ramka
+        hCtx.strokeStyle = "rgba(255,255,255,0.3)";
+        hCtx.lineWidth = 2;
+        hCtx.strokeRect(cx, cy, cw, ch);
+      }
+
+      // Tytuł po prawej
+      hCtx.fillStyle = "white";
+      hCtx.textAlign = "left";
+      hCtx.font = "900 38px Arial, Helvetica, sans-serif";
+      const titleLines = wrapCanvasText(hCtx, formData.title.toUpperCase(), 480);
+      let ty = 180;
+      for (const line of titleLines) {
+        hCtx.fillText(line, 420, ty);
+        ty += 50;
+      }
+
+      // Subtitle
+      hCtx.font = "400 18px Georgia, serif";
+      hCtx.fillStyle = "rgba(255,255,255,0.7)";
+      hCtx.fillText("A Coloring Book by", 420, ty + 20);
+      hCtx.font = "700 22px Georgia, serif";
+      hCtx.fillStyle = "rgba(139, 92, 246, 0.9)";
+      hCtx.fillText("Bartłomiej Żubkowski", 420, ty + 50);
+
+      // Badge
+      hCtx.fillStyle = "rgba(139, 92, 246, 0.2)";
+      roundRect(hCtx, 420, ty + 80, 200, 36, 18);
+      hCtx.fill();
+      hCtx.fillStyle = "rgba(255,255,255,0.9)";
+      hCtx.font = "700 13px Arial, sans-serif";
+      hCtx.textAlign = "center";
+      hCtx.fillText("★ AVAILABLE ON AMAZON", 520, ty + 103);
+      hCtx.textAlign = "left";
+
+      setHeroBannerUrl(heroCanvas.toDataURL("image/jpeg", 0.92));
+
+      // Banner 2: Interior (970x600)
+      const intCanvas = document.createElement("canvas");
+      intCanvas.width = 970;
+      intCanvas.height = 600;
+      const iCtx = intCanvas.getContext("2d")!;
+
+      // Jasne tło
+      const iGrad = iCtx.createLinearGradient(0, 0, 0, 600);
+      iGrad.addColorStop(0, "#faf5ff");
+      iGrad.addColorStop(1, "#f0e6ff");
+      iCtx.fillStyle = iGrad;
+      iCtx.fillRect(0, 0, 970, 600);
+
+      // Nagłówek
+      iCtx.fillStyle = "#1e1b4b";
+      iCtx.textAlign = "center";
+      iCtx.font = "900 42px Arial, Helvetica, sans-serif";
+      iCtx.fillText("Look Inside!", 485, 70);
+
+      // Linia dekoracyjna
+      iCtx.strokeStyle = "rgba(139, 92, 246, 0.4)";
+      iCtx.lineWidth = 3;
+      iCtx.beginPath();
+      iCtx.moveTo(370, 90);
+      iCtx.lineTo(600, 90);
+      iCtx.stroke();
+
+      // 3 miniatury stron
+      const thumbs = completedImages.slice(0, 3);
+      const tw = 250;
+      const th = 320;
+      const spacing = 30;
+      const startX = (970 - 3 * tw - 2 * spacing) / 2;
+      for (let i = 0; i < Math.min(3, thumbs.length); i++) {
+        const tx = startX + i * (tw + spacing);
+        const tY = 110;
+        // Cień karty
+        iCtx.shadowColor = "rgba(0,0,0,0.15)";
+        iCtx.shadowBlur = 15;
+        iCtx.shadowOffsetY = 5;
+        iCtx.fillStyle = "white";
+        roundRect(iCtx, tx, tY, tw, th, 12);
+        iCtx.fill();
+        iCtx.shadowColor = "transparent";
+
+        try {
+          const img = await loadImage(thumbs[i].url);
+          iCtx.save();
+          roundRect(iCtx, tx + 8, tY + 8, tw - 16, th - 16, 8);
+          iCtx.clip();
+          iCtx.drawImage(img, tx + 8, tY + 8, tw - 16, th - 16);
+          iCtx.restore();
+        } catch { }
+      }
+
+      // 3 hasła z korzyściami
+      const benefits = [
+        "✨ Premium Quality 300 DPI",
+        "🎨 Perfect for All Skill Levels",
+        "📖 Single-Sided Pages"
+      ];
+      iCtx.textAlign = "center";
+      iCtx.fillStyle = "#4c1d95";
+      iCtx.font = "700 16px Arial, sans-serif";
+      for (let i = 0; i < benefits.length; i++) {
+        const bx = startX + i * (tw + spacing) + tw / 2;
+        iCtx.fillText(benefits[i], bx, 465);
+      }
+
+      // Footer
+      iCtx.fillStyle = "rgba(139, 92, 246, 0.15)";
+      roundRect(iCtx, 0, 500, 970, 100, 0);
+      iCtx.fill();
+      iCtx.fillStyle = "#6d28d9";
+      iCtx.font = "700 20px Arial, sans-serif";
+      iCtx.fillText("Order Your Copy Today on Amazon!", 485, 550);
+
+      setInteriorBannerUrl(intCanvas.toDataURL("image/jpeg", 0.92));
+    } catch (err) {
+      console.error("Błąd generowania banerów:", err);
+    } finally {
+      setIsGeneratingBanners(false);
+    }
+  };
+
+  // Helpers for Canvas
+  const loadImage = (src: string): Promise<HTMLImageElement> => {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = src;
+    });
+  };
+
+  const wrapCanvasText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
+    const words = text.split(" ");
+    const lines: string[] = [];
+    let line = "";
+    for (const word of words) {
+      const test = line + word + " ";
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line.trim());
+        line = word + " ";
+      } else {
+        line = test;
+      }
+    }
+    lines.push(line.trim());
+    return lines;
+  };
+
+  const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  };
+
+  const downloadBanner = (url: string, name: string) => {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   return (
     <main className="min-h-screen p-6 lg:p-12 max-w-7xl mx-auto">
       {/* Header */}
@@ -702,9 +920,10 @@ export default function Home() {
             ].map((s) => (
               <div
                 key={s.id}
-                className={`flex items-center gap-3 p-4 rounded-2xl border transition-all ${step === s.id
+                onClick={() => setStep(s.id)}
+                className={`flex items-center gap-3 p-4 rounded-2xl border transition-all cursor-pointer ${step === s.id
                   ? "bg-white border-purple-200 shadow-md shadow-purple-50 text-purple-600"
-                  : "border-transparent text-slate-400"
+                  : "border-transparent text-slate-400 hover:bg-slate-50 hover:text-slate-600"
                   }`}
               >
                 <div className={`p-2 rounded-lg ${step === s.id ? "bg-purple-50 text-purple-600" : "bg-slate-50 text-slate-400"}`}>
@@ -1550,11 +1769,59 @@ export default function Home() {
               <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">Banery A+ Content (KDP)</h2>
               <p className="text-slate-500 mb-6 text-sm">Banery sprzedażowe 970x600px do wizualnej oferty na Amazon.</p>
 
-              <div className="p-8 bg-slate-50 rounded-3xl border border-dashed border-slate-200 text-center">
-                <LayoutGrid size={48} className="text-slate-300 mx-auto mb-4" />
-                <h3 className="text-lg font-bold text-slate-500 mb-2">Wkrótce dostępne</h3>
-                <p className="text-sm text-slate-400 max-w-md mx-auto">Moduł generowania banerów A+ Content (Hero + Wnętrze) jest w trakcie implementacji. Dwa banery 970x600px z okładką 3D i miniaturami stron.</p>
-              </div>
+              {!heroBannerUrl && (
+                <button
+                  onClick={generateBanners}
+                  disabled={isGeneratingBanners || completedImages.length < 3}
+                  className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3 disabled:opacity-50 mb-6"
+                >
+                  {isGeneratingBanners ? (<><Loader2 size={20} className="animate-spin" /> Generuję banery...</>) : (<><LayoutGrid size={20} /> Generuj Banery A+</>)}
+                </button>
+              )}
+
+              {completedImages.length < 3 && !heroBannerUrl && (
+                <p className="text-sm text-amber-600 bg-amber-50 border border-amber-200 p-3 rounded-xl mb-4">⚠️ Potrzebujesz minimum 3 wygenerowane obrazy, aby stworzyć banery A+. Wróć do kroku 3.</p>
+              )}
+
+              {heroBannerUrl && (
+                <div className="space-y-8">
+                  <div>
+                    <div className="flex justify-between items-center mb-3">
+                      <h3 className="font-bold text-slate-700">🎯 Baner 1: Hero</h3>
+                      <button onClick={() => downloadBanner(heroBannerUrl, `${formData.title} - Hero Banner.jpg`)}
+                        className="text-sm font-bold text-purple-600 flex items-center gap-1 hover:text-purple-800">
+                        <Download size={14} /> Pobierz JPG
+                      </button>
+                    </div>
+                    <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-lg">
+                      <img src={heroBannerUrl} alt="Hero Banner" className="w-full" />
+                    </div>
+                    <p className="text-xs text-slate-400 mt-2">970 × 600 px, JPG, RGB</p>
+                  </div>
+
+                  {interiorBannerUrl && (
+                    <div>
+                      <div className="flex justify-between items-center mb-3">
+                        <h3 className="font-bold text-slate-700">📖 Baner 2: Wnętrze</h3>
+                        <button onClick={() => downloadBanner(interiorBannerUrl, `${formData.title} - Interior Banner.jpg`)}
+                          className="text-sm font-bold text-purple-600 flex items-center gap-1 hover:text-purple-800">
+                          <Download size={14} /> Pobierz JPG
+                        </button>
+                      </div>
+                      <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-lg">
+                        <img src={interiorBannerUrl} alt="Interior Banner" className="w-full" />
+                      </div>
+                      <p className="text-xs text-slate-400 mt-2">970 × 600 px, JPG, RGB</p>
+                    </div>
+                  )}
+
+                  <button onClick={() => { setHeroBannerUrl(null); setInteriorBannerUrl(null); generateBanners(); }}
+                    disabled={isGeneratingBanners}
+                    className="text-purple-600 font-bold text-sm flex items-center gap-1">
+                    <RefreshCw size={14} className={isGeneratingBanners ? "animate-spin" : ""} /> Generuj ponownie
+                  </button>
+                </div>
+              )}
 
               <div className="pt-8">
                 <button onClick={() => setStep(8)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do Eksportu</button>
