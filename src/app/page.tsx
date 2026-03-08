@@ -64,6 +64,7 @@ export default function Home() {
   const [pdfSelectedIds, setPdfSelectedIds] = useState<number[]>([]);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfDownloaded, setPdfDownloaded] = useState(false);
 
   // Stan okładki
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
@@ -467,6 +468,7 @@ export default function Home() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
+        setPdfDownloaded(true);
       } else {
         const errData = await res.json().catch(() => ({}));
         setPdfError(errData.error || "Nie udało się wygenerować PDF.");
@@ -1264,9 +1266,10 @@ export default function Home() {
               <div className="pt-4 flex justify-end">
                 <button
                   onClick={() => setStep(5)}
-                  className="text-purple-600 font-bold text-sm hover:text-purple-800 flex items-center gap-1"
+                  disabled={!pdfDownloaded}
+                  className="premium-gradient text-white px-6 py-3 rounded-2xl font-bold shadow-lg shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
                 >
-                  Przejdź do SEO KDP <ChevronRight size={16} />
+                  SEO Amazon KDP <ChevronRight size={16} />
                 </button>
               </div>
             </div>
