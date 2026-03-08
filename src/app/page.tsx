@@ -18,7 +18,14 @@ import {
   RefreshCw,
   Pencil,
   RotateCcw,
-  Save
+  Save,
+  FileText,
+  Share2,
+  Archive,
+  LayoutGrid,
+  Copy,
+  ShoppingBag,
+  Eye
 } from "lucide-react";
 
 interface Concept {
@@ -44,7 +51,8 @@ export default function Home() {
   const [formData, setFormData] = useState({
     title: "",
     style: "",
-    pages: 10
+    pages: 10,
+    targetAudience: "adults" as "children" | "adults"
   });
 
   // Stan generowania obrazów
@@ -67,6 +75,32 @@ export default function Home() {
   const [editingConceptId, setEditingConceptId] = useState<number | null>(null);
   const [editingText, setEditingText] = useState("");
   const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
+
+  // Stan SEO KDP (Krok 6)
+  const [kdpSeo, setKdpSeo] = useState<any>(null);
+  const [isGeneratingKdpSeo, setIsGeneratingKdpSeo] = useState(false);
+  const [kdpSeoError, setKdpSeoError] = useState<string | null>(null);
+
+  // Stan SEO Etsy (Krok 7)
+  const [etsySeo, setEtsySeo] = useState<any>(null);
+  const [isGeneratingEtsySeo, setIsGeneratingEtsySeo] = useState(false);
+  const [etsySeoError, setEtsySeoError] = useState<string | null>(null);
+
+  // Stan Social Media (Krok 8)
+  const [socialData, setSocialData] = useState<any>(null);
+  const [isGeneratingSocial, setIsGeneratingSocial] = useState(false);
+  const [socialError, setSocialError] = useState<string | null>(null);
+
+  // Stan ZIP (Krok 9)
+  const [isGeneratingZip, setIsGeneratingZip] = useState(false);
+
+  // Kopiowanie do schowka
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const copyToClipboard = (text: string, field: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   // Handlery konceptów
   const toggleSelect = (id: number) => {
@@ -445,6 +479,186 @@ export default function Home() {
     }
   };
 
+  // ===== KROK 5: SEO AMAZON KDP =====
+  const handleGenerateKdpSeo = async () => {
+    setIsGeneratingKdpSeo(true);
+    setKdpSeoError(null);
+    try {
+      const res = await fetch("/api/generate-seo-kdp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title,
+          style: formData.style,
+          concepts,
+          targetAudience: formData.targetAudience === "children" ? "Children" : "Adults",
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setKdpSeo(data.seo);
+      } else {
+        setKdpSeoError(data.error || "Nie udało się wygenerować SEO.");
+      }
+    } catch (err: any) {
+      setKdpSeoError(err.message);
+    } finally {
+      setIsGeneratingKdpSeo(false);
+    }
+  };
+
+  // ===== KROK 6: SEO ETSY =====
+  const handleGenerateEtsySeo = async () => {
+    setIsGeneratingEtsySeo(true);
+    setEtsySeoError(null);
+    try {
+      const res = await fetch("/api/generate-seo-etsy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title,
+          style: formData.style,
+          concepts,
+          targetAudience: formData.targetAudience === "children" ? "Children" : "Adults",
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEtsySeo(data.seo);
+      } else {
+        setEtsySeoError(data.error || "Nie udało się wygenerować SEO.");
+      }
+    } catch (err: any) {
+      setEtsySeoError(err.message);
+    } finally {
+      setIsGeneratingEtsySeo(false);
+    }
+  };
+
+  // ===== KROK 7: SOCIAL MEDIA =====
+  const handleGenerateSocial = async () => {
+    setIsGeneratingSocial(true);
+    setSocialError(null);
+    try {
+      const res = await fetch("/api/generate-social", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title,
+          style: formData.style,
+          concepts,
+          targetAudience: formData.targetAudience === "children" ? "Children" : "Adults",
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSocialData(data.social);
+      } else {
+        setSocialError(data.error || "Nie udało się wygenerować postów.");
+      }
+    } catch (err: any) {
+      setSocialError(err.message);
+    } finally {
+      setIsGeneratingSocial(false);
+    }
+  };
+
+  // ===== KROK 8: EKSPORT ZIP =====
+  const handleDownloadZip = async () => {
+    setIsGeneratingZip(true);
+    try {
+      const JSZip = (await import("jszip")).default;
+      const zip = new JSZip();
+
+      // Folder 1: Produkt gotowy
+      const folder1 = zip.folder("1_Produkt_Gotowy_do_Druku")!;
+      // PDF (regenerate)
+      const pdfSelectedImgs = generatedImages.filter(
+        img => img.status === "done" && pdfSelectedIds.includes(img.conceptId)
+      );
+      // Dodaj obrazy jako PNG
+      for (let i = 0; i < pdfSelectedImgs.length; i++) {
+        const response = await fetch(pdfSelectedImgs[i].url);
+        const blob = await response.blob();
+        folder1.file(`strona_${i + 1}.png`, blob);
+      }
+      // Okładka
+      if (coverImageUrl) {
+        const coverRes = await fetch(coverImageUrl);
+        const coverBlob = await coverRes.blob();
+        folder1.file("okladka.png", coverBlob);
+      }
+
+      // Folder 2: Pojedyncze grafiki
+      const folder2 = zip.folder("2_Pojedyncze_Grafiki")!;
+      const allDone = generatedImages.filter(img => img.status === "done");
+      for (let i = 0; i < allDone.length; i++) {
+        const response = await fetch(allDone[i].url);
+        const blob = await response.blob();
+        folder2.file(`grafika_${i + 1}.png`, blob);
+      }
+
+      // Folder 3: SEO
+      const folder3 = zip.folder("3_SEO_Platformy_Sprzedazowe")!;
+      if (kdpSeo) {
+        const kdpText = `AMAZON KDP SEO\n\nTitle: ${kdpSeo.title}\n\nSubtitle: ${kdpSeo.subtitle}\n\nDescription:\n${kdpSeo.description}\n\nKeywords:\n${(kdpSeo.keywords || []).join("\n")}\n\nCategories:\n${(kdpSeo.categories || []).join("\n")}`;
+        folder3.file("SEO_Amazon_KDP.txt", kdpText);
+      }
+      if (etsySeo) {
+        const etsyText = `ETSY SEO\n\nTitle: ${etsySeo.title}\n\nCategory: ${etsySeo.category}\n\nDescription:\n${etsySeo.description}\n\nTags:\n${(etsySeo.tags || []).join(", ")}\n\nMaterials:\n${(etsySeo.materials || []).join(", ")}`;
+        folder3.file("SEO_Etsy.txt", etsyText);
+      }
+
+      // Folder 4: Social Media
+      const folder4 = zip.folder("4_Promocja_Social_Media")!;
+      if (socialData) {
+        if (socialData.instagramCarousel) {
+          folder4.file("Instagram_Carousel.txt", `${socialData.instagramCarousel.caption}\n\nHashtags: ${(socialData.instagramCarousel.hashtags || []).map((h: string) => "#" + h).join(" ")}`);
+        }
+        if (socialData.instagramReels) {
+          folder4.file("Instagram_Reels_TikTok.txt", `${socialData.instagramReels.caption}\n\nHashtags: ${(socialData.instagramReels.hashtags || []).map((h: string) => "#" + h).join(" ")}`);
+        }
+        if (socialData.twitter) {
+          folder4.file("Twitter_X.txt", socialData.twitter.text);
+        }
+        if (socialData.facebook) {
+          folder4.file("Facebook.txt", socialData.facebook.text);
+        }
+        if (socialData.pinterest) {
+          folder4.file("Pinterest.txt", `Title: ${socialData.pinterest.pinTitle}\n\nDescription: ${socialData.pinterest.pinDescription}`);
+        }
+      }
+
+      // Folder 5: A+ Content (placeholder)
+      zip.folder("5_A_Plus_Content_Amazon");
+
+      const content = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(content);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${formData.title || "kolorowanka"} - Bartlomiej Zubkowski - Kopia Zapasowa.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      console.error("Błąd ZIP:", err);
+    } finally {
+      setIsGeneratingZip(false);
+    }
+  };
+
+  // Helper: przycisk kopiowania
+  const CopyBtn = ({ text, field }: { text: string; field: string }) => (
+    <button
+      onClick={() => copyToClipboard(text, field)}
+      className="ml-2 p-1.5 rounded-lg bg-slate-50 hover:bg-purple-50 text-slate-400 hover:text-purple-500 transition-all"
+      title="Kopiuj"
+    >
+      {copiedField === field ? <CheckCircle2 size={14} className="text-emerald-500" /> : <Copy size={14} />}
+    </button>
+  );
+
   return (
     <main className="min-h-screen p-6 lg:p-12 max-w-7xl mx-auto">
       {/* Header */}
@@ -477,7 +691,12 @@ export default function Home() {
               { id: 1, label: "Konfiguracja", icon: Settings },
               { id: 2, label: "Koncepty Treści", icon: BookOpen },
               { id: 3, label: "Generowanie Obrazów", icon: ImageIcon },
-              { id: 4, label: "Skład PDF i KDP", icon: Layers }
+              { id: 4, label: "Okładka i PDF", icon: Layers },
+              { id: 5, label: "SEO Amazon KDP", icon: FileText },
+              { id: 6, label: "SEO Etsy", icon: ShoppingBag },
+              { id: 7, label: "Social Media", icon: Share2 },
+              { id: 8, label: "Eksport ZIP", icon: Archive },
+              { id: 9, label: "A+ Content", icon: LayoutGrid }
             ].map((s) => (
               <div
                 key={s.id}
@@ -522,6 +741,24 @@ export default function Home() {
               </h2>
 
               <div className="space-y-6">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-700 mb-2">Grupa docelowa</label>
+                  <div className="flex gap-3">
+                    {(["children", "adults"] as const).map((t) => (
+                      <button
+                        key={t}
+                        onClick={() => setFormData({ ...formData, targetAudience: t })}
+                        className={`flex-1 px-5 py-4 rounded-2xl border font-bold text-sm transition-all ${formData.targetAudience === t
+                          ? "bg-purple-50 border-purple-300 text-purple-700 ring-2 ring-purple-100"
+                          : "bg-slate-50 border-slate-100 text-slate-400 hover:border-slate-200"
+                          }`}
+                      >
+                        {t === "children" ? "👶 Dla dzieci" : "🧑 Dla dorosłych"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-2">Tytuł lub Temat Przewodni</label>
                   <input
@@ -1023,6 +1260,301 @@ export default function Home() {
                     <><Download size={20} /> Pobierz PDF ({pdfSelectedIds.length} stron)</>
                   )}
                 </button>
+              </div>
+              <div className="pt-4 flex justify-end">
+                <button
+                  onClick={() => setStep(5)}
+                  className="text-purple-600 font-bold text-sm hover:text-purple-800 flex items-center gap-1"
+                >
+                  Przejdź do SEO KDP <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 5: SEO AMAZON KDP ========== */}
+          {step === 5 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 5: SEO AMAZON KDP
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">SEO Amazon KDP</h2>
+              <p className="text-slate-500 mb-6 text-sm">Wygeneruj zoptymalizowane texty do listingu na Amazon KDP.</p>
+
+              {!kdpSeo && (
+                <button
+                  onClick={handleGenerateKdpSeo}
+                  disabled={isGeneratingKdpSeo}
+                  className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3 disabled:opacity-50 mb-6"
+                >
+                  {isGeneratingKdpSeo ? (<><Loader2 size={20} className="animate-spin" /> Generuję SEO...</>) : (<><FileText size={20} /> Generuj SEO KDP</>)}
+                </button>
+              )}
+
+              {kdpSeoError && <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm font-medium mb-6">{kdpSeoError}</div>}
+
+              {kdpSeo && (
+                <div className="space-y-4">
+                  {[{ label: "Title", value: kdpSeo.title, key: "kdp-title" },
+                  { label: "Subtitle", value: kdpSeo.subtitle, key: "kdp-subtitle" },
+                  { label: "Description (HTML)", value: kdpSeo.description, key: "kdp-desc" },
+                  ].map((item) => (
+                    <div key={item.key} className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-xs font-bold text-slate-400 uppercase">{item.label}</span>
+                        <CopyBtn text={item.value} field={item.key} />
+                      </div>
+                      <p className="text-sm text-slate-700 whitespace-pre-wrap">{item.value}</p>
+                    </div>
+                  ))}
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-xs font-bold text-slate-400 uppercase">7 Keywords (max 50 znaków)</span>
+                      <CopyBtn text={(kdpSeo.keywords || []).join(", ")} field="kdp-keywords" />
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      {(kdpSeo.keywords || []).map((kw: string, i: number) => (
+                        <div key={i} className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-md bg-purple-100 text-purple-600 text-[10px] font-bold flex items-center justify-center">{i + 1}</span>
+                          <span className="text-sm text-slate-700">{kw}</span>
+                          <span className="text-[10px] text-slate-400 ml-auto">{kw.length}/50</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-xs font-bold text-slate-400 uppercase">3 Categories</span>
+                      <CopyBtn text={(kdpSeo.categories || []).join("\n")} field="kdp-cats" />
+                    </div>
+                    {(kdpSeo.categories || []).map((cat: string, i: number) => (
+                      <p key={i} className="text-sm text-slate-700 mb-1">📂 {cat}</p>
+                    ))}
+                  </div>
+
+                  <button onClick={handleGenerateKdpSeo} disabled={isGeneratingKdpSeo} className="text-purple-600 font-bold text-sm flex items-center gap-1">
+                    <RefreshCw size={14} className={isGeneratingKdpSeo ? "animate-spin" : ""} /> Generuj ponownie
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-8 flex justify-between items-center">
+                <button onClick={() => setStep(4)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do PDF</button>
+                <button onClick={() => setStep(6)} className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3">
+                  SEO Etsy <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 6: SEO ETSY ========== */}
+          {step === 6 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 6: SEO ETSY
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">SEO Etsy Digital Download</h2>
+              <p className="text-slate-500 mb-6 text-sm">Zoptymalizowany listing na Etsy pod digital PDF.</p>
+
+              {!etsySeo && (
+                <button onClick={handleGenerateEtsySeo} disabled={isGeneratingEtsySeo}
+                  className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3 disabled:opacity-50 mb-6">
+                  {isGeneratingEtsySeo ? (<><Loader2 size={20} className="animate-spin" /> Generuję...</>) : (<><ShoppingBag size={20} /> Generuj SEO Etsy</>)}
+                </button>
+              )}
+
+              {etsySeoError && <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm font-medium mb-6">{etsySeoError}</div>}
+
+              {etsySeo && (
+                <div className="space-y-4">
+                  {[{ label: "Title (max 140 znaków)", value: etsySeo.title, key: "etsy-title" },
+                  { label: "Category", value: etsySeo.category, key: "etsy-cat" },
+                  { label: "Description", value: etsySeo.description, key: "etsy-desc" },
+                  ].map((item) => (
+                    <div key={item.key} className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-xs font-bold text-slate-400 uppercase">{item.label}</span>
+                        <CopyBtn text={item.value} field={item.key} />
+                      </div>
+                      <p className="text-sm text-slate-700 whitespace-pre-wrap">{item.value}</p>
+                    </div>
+                  ))}
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-xs font-bold text-slate-400 uppercase">13 Tags (max 20 znaków)</span>
+                      <CopyBtn text={(etsySeo.tags || []).join(", ")} field="etsy-tags" />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(etsySeo.tags || []).map((tag: string, i: number) => (
+                        <span key={i} className="px-3 py-1 bg-white border border-slate-200 rounded-full text-xs font-medium text-slate-600">{tag}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-xs font-bold text-slate-400 uppercase">Materials</span>
+                      <CopyBtn text={(etsySeo.materials || []).join(", ")} field="etsy-mats" />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {(etsySeo.materials || []).map((m: string, i: number) => (
+                        <span key={i} className="px-3 py-1 bg-purple-50 border border-purple-100 rounded-full text-xs font-medium text-purple-600">{m}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button onClick={handleGenerateEtsySeo} disabled={isGeneratingEtsySeo} className="text-purple-600 font-bold text-sm flex items-center gap-1">
+                    <RefreshCw size={14} className={isGeneratingEtsySeo ? "animate-spin" : ""} /> Generuj ponownie
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-8 flex justify-between items-center">
+                <button onClick={() => setStep(5)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do KDP</button>
+                <button onClick={() => setStep(7)} className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3">
+                  Social Media <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 7: SOCIAL MEDIA ========== */}
+          {step === 7 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 7: SOCIAL MEDIA
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">Promocja w Social Media</h2>
+              <p className="text-slate-500 mb-6 text-sm">Angażujące posty z kodem rabatowym SocialMedia50.</p>
+
+              {!socialData && (
+                <button onClick={handleGenerateSocial} disabled={isGeneratingSocial}
+                  className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3 disabled:opacity-50 mb-6">
+                  {isGeneratingSocial ? (<><Loader2 size={20} className="animate-spin" /> Generuję posty...</>) : (<><Share2 size={20} /> Generuj posty</>)}
+                </button>
+              )}
+
+              {socialError && <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 text-sm font-medium mb-6">{socialError}</div>}
+
+              {socialData && (
+                <div className="space-y-4">
+                  {[
+                    {
+                      label: "📸 Instagram Carousel", data: socialData.instagramCarousel, key: "ig-carousel",
+                      render: (d: any) => `${d.caption}\n\n${(d.hashtags || []).map((h: string) => "#" + h).join(" ")}`
+                    },
+                    {
+                      label: "🎬 Instagram Reels / TikTok", data: socialData.instagramReels, key: "ig-reels",
+                      render: (d: any) => `${d.caption}\n\n${(d.hashtags || []).map((h: string) => "#" + h).join(" ")}`
+                    },
+                    {
+                      label: "🐦 Twitter / X", data: socialData.twitter, key: "twitter",
+                      render: (d: any) => d.text
+                    },
+                    {
+                      label: "👥 Facebook", data: socialData.facebook, key: "facebook",
+                      render: (d: any) => d.text
+                    },
+                    {
+                      label: "📌 Pinterest", data: socialData.pinterest, key: "pinterest",
+                      render: (d: any) => `Title: ${d.pinTitle}\n\nDescription: ${d.pinDescription}`
+                    },
+                  ].map((section) => section.data && (
+                    <details key={section.key} className="group">
+                      <summary className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100 cursor-pointer hover:bg-purple-50 transition-all">
+                        <span className="font-bold text-sm text-slate-700">{section.label}</span>
+                        <div className="flex items-center gap-2">
+                          <CopyBtn text={section.render(section.data)} field={section.key} />
+                          <ChevronRight size={16} className="text-slate-400 group-open:rotate-90 transition-transform" />
+                        </div>
+                      </summary>
+                      <div className="p-4 mt-2 bg-white rounded-2xl border border-slate-100">
+                        <p className="text-sm text-slate-700 whitespace-pre-wrap">{section.render(section.data)}</p>
+                      </div>
+                    </details>
+                  ))}
+
+                  <button onClick={handleGenerateSocial} disabled={isGeneratingSocial} className="text-purple-600 font-bold text-sm flex items-center gap-1">
+                    <RefreshCw size={14} className={isGeneratingSocial ? "animate-spin" : ""} /> Generuj ponownie
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-8 flex justify-between items-center">
+                <button onClick={() => setStep(6)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do Etsy</button>
+                <button onClick={() => setStep(8)} className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3">
+                  Eksport ZIP <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 8: EKSPORT ZIP ========== */}
+          {step === 8 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 8: KOPIA ZAPASOWA
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">Eksport Projektu (ZIP)</h2>
+              <p className="text-slate-500 mb-6 text-sm">Pobierz kompletną kopię zapasową projektu.</p>
+
+              <div className="space-y-3 mb-8">
+                {[
+                  { folder: "1_Produkt_Gotowy_do_Druku", desc: "Okładka + wybrane strony PNG", ready: completedImages.length > 0 },
+                  { folder: "2_Pojedyncze_Grafiki", desc: `${completedImages.length} zaakceptowanych grafik`, ready: completedImages.length > 0 },
+                  { folder: "3_SEO_Platformy_Sprzedazowe", desc: "SEO KDP + Etsy", ready: !!kdpSeo || !!etsySeo },
+                  { folder: "4_Promocja_Social_Media", desc: "Posty na 5 platform", ready: !!socialData },
+                  { folder: "5_A_Plus_Content_Amazon", desc: "Banery A+ (wkrótce)", ready: false },
+                ].map((f) => (
+                  <div key={f.folder} className={`flex items-center gap-3 p-4 rounded-2xl border ${f.ready ? "bg-emerald-50 border-emerald-200" : "bg-slate-50 border-slate-100"}`}>
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${f.ready ? "bg-emerald-100 text-emerald-600" : "bg-slate-100 text-slate-400"}`}>
+                      {f.ready ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-slate-700">📂 {f.folder}</p>
+                      <p className="text-xs text-slate-400">{f.desc}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                onClick={handleDownloadZip}
+                disabled={isGeneratingZip || completedImages.length === 0}
+                className="premium-gradient text-white px-8 py-4 rounded-2xl font-bold shadow-xl shadow-purple-200 hover:scale-[1.02] transition-all flex items-center gap-3 disabled:opacity-50"
+              >
+                {isGeneratingZip ? (<><Loader2 size={20} className="animate-spin" /> Pakuję ZIP...</>) : (<><Archive size={20} /> Pobierz Kopię Zapasową (ZIP)</>)}
+              </button>
+
+              <div className="pt-8 flex justify-between items-center">
+                <button onClick={() => setStep(7)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do Social Media</button>
+                <button onClick={() => setStep(9)} className="text-purple-600 font-bold text-sm hover:text-purple-800 flex items-center gap-1">
+                  A+ Content <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ========== KROK 9: A+ CONTENT ========== */}
+          {step === 9 && (
+            <div className="animate-in fade-in slide-in-from-right-4 duration-500">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-50 text-purple-600 text-[10px] font-bold tracking-wider uppercase mb-4">
+                KROK 9: A+ CONTENT
+              </span>
+              <h2 className="text-3xl font-bold text-slate-900 mb-2 tracking-tight">Banery A+ Content (KDP)</h2>
+              <p className="text-slate-500 mb-6 text-sm">Banery sprzedażowe 970x600px do wizualnej oferty na Amazon.</p>
+
+              <div className="p-8 bg-slate-50 rounded-3xl border border-dashed border-slate-200 text-center">
+                <LayoutGrid size={48} className="text-slate-300 mx-auto mb-4" />
+                <h3 className="text-lg font-bold text-slate-500 mb-2">Wkrótce dostępne</h3>
+                <p className="text-sm text-slate-400 max-w-md mx-auto">Moduł generowania banerów A+ Content (Hero + Wnętrze) jest w trakcie implementacji. Dwa banery 970x600px z okładką 3D i miniaturami stron.</p>
+              </div>
+
+              <div className="pt-8">
+                <button onClick={() => setStep(8)} className="text-slate-400 font-bold text-sm hover:text-slate-600">Wróć do Eksportu</button>
               </div>
             </div>
           )}
