@@ -1087,11 +1087,16 @@ export default function Home() {
                     onChange={(e) => setFormData({ ...formData, pages: parseInt(e.target.value) })}
                     className="w-full h-2 bg-slate-100 rounded-full appearance-none cursor-pointer accent-purple-500"
                   />
-                  <div className="flex justify-between text-[10px] text-slate-400 font-medium mt-1">
-                    <span>1</span>
-                    <span>10</span>
-                    <span>25</span>
-                    <span>50</span>
+                  <div className="relative h-4 mt-1">
+                    {[1, 10, 25, 50].map((v) => (
+                      <span
+                        key={v}
+                        className="absolute text-[10px] text-slate-400 font-medium -translate-x-1/2"
+                        style={{ left: `${((v - 1) / 49) * 100}%` }}
+                      >
+                        {v}
+                      </span>
+                    ))}
                   </div>
                 </div>
 
