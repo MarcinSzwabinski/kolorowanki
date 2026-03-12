@@ -1,0 +1,16 @@
+{
+  "functions": {
+    "src/app/api/generate-pdf/route.ts": {
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "src/app/api/generate-image/route.ts": {
+      "maxDuration": 60,
+      "memory": 1024
+    },
+    "src/app/api/generate-cover/route.ts": {
+      "maxDuration": 60,
+      "memory": 1024
+    }
+  }
+}

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { generateColoringBookPDF } from "@/lib/pdf-generator";
 
+// Increase body size limit for this route (30+ base64 images)
+export const maxDuration = 60;
+
 export async function POST(req: Request) {
     try {
         const { images, title } = await req.json();
@@ -38,7 +41,7 @@ export async function POST(req: Request) {
     } catch (error: any) {
         console.error("[PDF] Błąd:", error.message);
         return NextResponse.json(
-            { success: false, error: "Nie udało się wygenerować PDF." },
+            { success: false, error: `Nie udało się wygenerować PDF: ${error.message}` },
             { status: 500 }
         );
     }
