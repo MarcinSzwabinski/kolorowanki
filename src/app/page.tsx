@@ -437,47 +437,118 @@ export default function Home() {
     setPdfError(null);
 
     try {
-      // Konwertuj blob URLs na base64
+      // ===== GENEROWANIE PDF PO STRONIE PRZEGLĄDARKI (CLIENT-SIDE) =====
+      const { PDFDocument, rgb, StandardFonts } = await import("pdf-lib");
+
       const selectedImgs = generatedImages.filter(
         img => img.status === "done" && pdfSelectedIds.includes(img.conceptId)
       );
 
-      const base64Images: string[] = [];
+      const pdfDoc = await PDFDocument.create();
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+      const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+      const fontItalic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+
+      const PAGE_WIDTH = 621; // 8.625 cali
+      const PAGE_HEIGHT = 810; // 11.25 cali
+      const SAFE_MARGIN = 27; // ~0.375 cala
+
+      // Strony kolorowanek
       for (const img of selectedImgs) {
         const response = await fetch(img.url);
-        const blob = await response.blob();
-        const base64 = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onloadend = () => resolve(reader.result as string);
-          reader.readAsDataURL(blob);
+        const arrayBuffer = await response.arrayBuffer();
+        const uint8 = new Uint8Array(arrayBuffer);
+
+        let embeddedImg;
+        if (uint8[0] === 0x89 && uint8[1] === 0x50) {
+          embeddedImg = await pdfDoc.embedPng(uint8);
+        } else {
+          embeddedImg = await pdfDoc.embedJpg(uint8);
+        }
+
+        const page = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+        page.drawImage(embeddedImg, {
+          x: SAFE_MARGIN,
+          y: SAFE_MARGIN,
+          width: PAGE_WIDTH - (SAFE_MARGIN * 2),
+          height: PAGE_HEIGHT - (SAFE_MARGIN * 2),
         });
-        base64Images.push(base64);
+
+        // Pusta strona po rysunku
+        pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
       }
 
-      const res = await fetch("/api/generate-pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          images: base64Images,
-          title: formData.title,
-        }),
+      // Strona z podziękowaniami
+      const lastPage = pdfDoc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      const textX = SAFE_MARGIN + 40;
+      let currentY = PAGE_HEIGHT - 100;
+
+      lastPage.drawText("Thank you for being here!", {
+        x: textX, y: currentY, size: 24, font: fontBold,
+      });
+      currentY -= 60;
+
+      const mainText = "My name is Bartlomiej Zubkowski, I come from Poland, and creating coloring books is my absolute passion. I am honored and deeply grateful that you decided to purchase my book. I poured my heart into it, and I truly hope that coloring these pages brings you as much joy as creating them brought me!";
+      const wrapTextPdf = (text: string, maxChars: number) => {
+        const words = text.split(' ');
+        const lines: string[] = [];
+        let line = '';
+        for (const word of words) {
+          if ((line + word).length > maxChars) {
+            lines.push(line.trim());
+            line = word + ' ';
+          } else {
+            line += word + ' ';
+          }
+        }
+        lines.push(line.trim());
+        return lines;
+      };
+
+      for (const line of wrapTextPdf(mainText, 50)) {
+        lastPage.drawText(line, { x: textX, y: currentY, size: 12, font });
+        currentY -= 18;
+      }
+      currentY -= 40;
+
+      lastPage.drawText("Do you have an idea for the next coloring book?", {
+        x: textX, y: currentY, size: 16, font: fontBold,
+      });
+      currentY -= 30;
+
+      const subText = "If you have a specific theme, a dream style, or a vision you'd love to see in my next coloring book - please let me know! I would love to hear your ideas.";
+      for (const line of wrapTextPdf(subText, 55)) {
+        lastPage.drawText(line, { x: textX, y: currentY, size: 11, font });
+        currentY -= 16;
+      }
+      currentY -= 40;
+
+      lastPage.drawText("Write to me at: bartlomiej.zubkowski@gmail.com", {
+        x: textX, y: currentY, size: 12, font: fontBold, color: rgb(0.1, 0.4, 0.7),
+      });
+      currentY -= 40;
+
+      lastPage.drawText("Thank you once again, and happy coloring!", {
+        x: textX, y: currentY, size: 12, font: fontItalic,
+      });
+      currentY -= 30;
+
+      lastPage.drawText("Bartlomiej Zubkowski", {
+        x: textX, y: currentY, size: 14, font: fontBold,
       });
 
-      if (res.ok) {
-        const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${formData.title || "kolorowanka"} - Bartlomiej Zubkowski.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        setPdfDownloaded(true);
-      } else {
-        const errData = await res.json().catch(() => ({}));
-        setPdfError(errData.error || "Nie udało się wygenerować PDF.");
-      }
+      // Zapisz i pobierz
+      const pdfBytes = await pdfDoc.save();
+      const pdfBlob = new Blob([pdfBytes.slice().buffer as ArrayBuffer], { type: "application/pdf" });
+      const url = URL.createObjectURL(pdfBlob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${formData.title || "kolorowanka"} - Bartlomiej Zubkowski.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setPdfDownloaded(true);
     } catch (err) {
       console.error("Błąd PDF:", err);
       setPdfError("Wystąpił błąd podczas generowania PDF.");
