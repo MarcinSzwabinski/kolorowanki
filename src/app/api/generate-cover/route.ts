@@ -1,13 +1,13 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import { createBookCover } from "@/lib/image-processor";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 const IMAGE_MODEL_FALLBACKS = [
+    "nano-banana-pro-preview",
     "gemini-2.5-flash-image",
     "gemini-3.1-flash-image-preview",
-    "gemini-2.0-flash-exp",
 ];
 
 async function generateColoredVersion(imageBase64: string): Promise<Buffer> {
@@ -16,6 +16,7 @@ async function generateColoredVersion(imageBase64: string): Promise<Buffer> {
     for (const modelName of IMAGE_MODEL_FALLBACKS) {
         try {
             console.log(`[Cover] Próbuję kolorowanie modelem: ${modelName}`);
+            const model = genAI.getGenerativeModel({ model: modelName });
 
             const prompt = `Take this black and white line art illustration and color it in a beautiful, professional way. 
 Use a style that mimics traditional colored pencils:
@@ -26,33 +27,23 @@ Use a style that mimics traditional colored pencils:
 - No digital perfect gradients - make it look hand-colored
 - Warm, inviting color palette suitable for a coloring book cover`;
 
-            const response = await ai.models.generateContent({
-                model: modelName,
-                contents: [
-                    {
-                        role: "user",
-                        parts: [
-                            { text: prompt },
-                            {
-                                inlineData: {
-                                    mimeType: "image/png",
-                                    data: imageBase64,
-                                },
-                            },
-                        ],
+            const result = await model.generateContent([
+                prompt,
+                {
+                    inlineData: {
+                        mimeType: "image/png",
+                        data: imageBase64,
                     },
-                ],
-                config: {
-                    responseModalities: ["Image", "Text"],
                 },
-            });
+            ]);
 
+            const response = await result.response;
             const parts = response.candidates?.[0]?.content?.parts || [];
 
             for (const part of parts) {
-                if ((part as any).inlineData?.data) {
+                if (part.inlineData?.data) {
                     console.log(`[Cover] Kolorowanie sukces z: ${modelName}`);
-                    return Buffer.from((part as any).inlineData.data, "base64");
+                    return Buffer.from(part.inlineData.data, "base64");
                 }
             }
 

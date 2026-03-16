@@ -1,14 +1,17 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import { processToLineArt } from "@/lib/image-processor";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 // Modele obrazkowe — aktualna lista (marzec 2026)
+// nano-banana-pro-preview = Gemini 3 Pro Image (Nano Banana Pro) — najlepsza jakość
+// gemini-2.5-flash-image = Nano Banana — szybki, stabilny
+// gemini-3.1-flash-image-preview = Nano Banana 2 — 4K, nowy preview
 const IMAGE_MODEL_FALLBACKS = [
-    "gemini-2.5-flash-image",             // Nano Banana — stabilny, szybki
-    "gemini-3.1-flash-image-preview",     // Nano Banana 2 — najnowszy preview
-    "gemini-2.0-flash-exp",               // Gemini 2.0 Flash eksperymentalny (fallback)
+    "nano-banana-pro-preview",
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image-preview",
 ];
 
 export const maxDuration = 60;
@@ -32,13 +35,9 @@ export async function POST(req: Request) {
         for (const modelName of IMAGE_MODEL_FALLBACKS) {
             try {
                 console.log(`[Image] Próbuję model: ${modelName}`);
-                const response = await ai.models.generateContent({
-                    model: modelName,
-                    contents: finalPrompt,
-                    config: {
-                        responseModalities: ["Image", "Text"],
-                    },
-                });
+                const model = genAI.getGenerativeModel({ model: modelName });
+                const result = await model.generateContent(finalPrompt);
+                const response = await result.response;
 
                 const parts = response.candidates?.[0]?.content?.parts || [];
                 const imagePart = parts.find((p: any) => p.inlineData);
