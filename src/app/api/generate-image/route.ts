@@ -4,20 +4,20 @@ import { processToLineArt } from "@/lib/image-processor";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
-// Modele obrazkowe
+// Modele obrazkowe — aktualna lista (marzec 2026)
 const IMAGE_MODEL_FALLBACKS = [
-    "nano-banana-pro-preview",
-    "gemini-2.5-flash-image",
-    "gemini-3.1-flash-image-preview",
-    "gemini-3-pro-image-preview",
+    "gemini-2.0-flash-exp",       // Gemini 2.0 Flash z natywną generacją obrazów
+    "gemini-2.5-flash-preview-native-audio-dialog",  // Gemini 2.5 Flash preview z obrazami
+    "imagen-3.0-generate-002",    // Imagen 3 (dedykowany model obrazkowy)
 ];
+
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
     try {
         const { prompt, style } = await req.json();
 
-        // Struktura promptu zainspirowana OpenArt (Nano Banana 2 / Gemini 3.1 Flash)
-        // Zaktualizowano o rygorystyczne wytyczne dot. braku czarnych wypełnień i cieni
+        // Struktura promptu zainspirowana OpenArt
         const finalPrompt = `[Subject]: A professional coloring book illustration of ${prompt}.
 [Action]: The subject is clearly depicted in a centered, well-balanced pose, optimized for a coloring page.
 [Environment]: A clean, simplified background or minimal setting that complements the subject without overcomplicating the scene.
@@ -27,10 +27,11 @@ export async function POST(req: Request) {
 
         let imageBase64: string | null = null;
         let lastError: any = null;
+        let successModel: string | null = null;
 
         for (const modelName of IMAGE_MODEL_FALLBACKS) {
             try {
-                console.log(`[Image] Próbuje model: ${modelName} z nową strukturą promptu (no-black-fills)`);
+                console.log(`[Image] Próbuję model: ${modelName}`);
                 const model = genAI.getGenerativeModel({ model: modelName });
                 const result = await model.generateContent(finalPrompt);
                 const response = await result.response;
@@ -40,17 +41,27 @@ export async function POST(req: Request) {
 
                 if (imagePart?.inlineData?.data) {
                     imageBase64 = imagePart.inlineData.data;
+                    successModel = modelName;
                     console.log(`[Image] Sukces z modelem: ${modelName}`);
                     break;
+                } else {
+                    console.warn(`[Image] Model ${modelName} nie zwrócił obrazu (brak inlineData)`);
+                    lastError = new Error(`Model ${modelName} nie zwrócił obrazu w odpowiedzi.`);
                 }
             } catch (error: any) {
-                console.warn(`[Image] Model ${modelName} nie zadziałał:`, error.message?.substring(0, 120));
+                const msg = error.message?.substring(0, 200) || "Unknown error";
+                console.warn(`[Image] Model ${modelName} nie zadziałał: ${msg}`);
                 lastError = error;
             }
         }
 
         if (!imageBase64) {
-            throw lastError || new Error("Żaden model nie wygenerował obrazu.");
+            const errorMsg = lastError?.message || "Żaden model nie wygenerował obrazu.";
+            console.error(`[Image] Wszystkie modele zawiodły. Ostatni błąd: ${errorMsg}`);
+            return NextResponse.json(
+                { success: false, error: `Generowanie obrazu nie powiodło się: ${errorMsg.substring(0, 300)}` },
+                { status: 500 }
+            );
         }
 
         const imageBuffer = Buffer.from(imageBase64, "base64");
@@ -58,13 +69,18 @@ export async function POST(req: Request) {
         // Przetwarzanie i Upscaling do ~2K (Sharp)
         const processedBuffer = await processToLineArt(imageBuffer);
 
+        console.log(`[Image] Obraz przetworzony (model: ${successModel}, rozmiar: ${(processedBuffer.length / 1024).toFixed(0)} KB)`);
+
         return new NextResponse(new Uint8Array(processedBuffer), {
             headers: {
                 "Content-Type": "image/png",
             },
         });
     } catch (error: any) {
-        console.error("[Image] Błąd:", error.message);
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+        console.error("[Image] Krytyczny błąd:", error.message);
+        return NextResponse.json(
+            { success: false, error: `Krytyczny błąd generowania: ${error.message}` },
+            { status: 500 }
+        );
     }
 }

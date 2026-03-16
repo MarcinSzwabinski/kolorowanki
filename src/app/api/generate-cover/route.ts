@@ -5,9 +5,9 @@ import { createBookCover } from "@/lib/image-processor";
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || "");
 
 const IMAGE_MODEL_FALLBACKS = [
-    "nano-banana-pro-preview",
+    "gemini-2.0-flash-exp",
     "gemini-2.5-flash-preview-native-audio-dialog",
-    "gemini-2.0-flash",
+    "imagen-3.0-generate-002",
 ];
 
 async function generateColoredVersion(imageBase64: string): Promise<Buffer> {
